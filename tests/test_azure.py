@@ -6,8 +6,14 @@ import types
 import pytest
 
 from app import create_app, worker
+from app import workflow as wf
 from app.backends import azure
 from app.config import load_config, validate_config
+
+
+AN = {"email": "an@congty.vn", "name": "Nguyễn Văn Ấn", "role": "employee", "department": "Kỹ thuật"}
+SEP = {"email": "sep@congty.vn", "name": "Trần Sếp", "role": "manager", "department": "Kỹ thuật"}
+T0, T1 = "2026-11-28T00:00:00.000Z", "2026-11-28T01:30:15.250Z"
 
 
 @pytest.fixture
@@ -15,26 +21,176 @@ def repo(tmp_path):
     return azure.AzureSQLRepo(f"sqlite:///{tmp_path / 'chungtu.db'}")
 
 
+def make_doc(repo, doc_id="d1", amount=5_000_000):
+    """Tạo chứng từ hợp lệ qua đúng hàm nghiệp vụ, trả về dict đã lưu."""
+    for user in (AN, SEP):
+        repo.upsert_user(user)
+    doc = {"id": doc_id, "code": repo.next_code(), "title": "Hóa đơn điện", "type": "invoice",
+           "amount": amount, "description": "Tháng 11", "department": AN["department"],
+           "submitter": AN["email"], "submitter_name": AN["name"], "status": wf.initial_status(AN),
+           "versions": [{"object_name": f"documents/{doc_id}/a/hoa-don.pdf", "filename": "hóa đơn.pdf",
+                         "content_type": "application/pdf", "size": 10, "sha256": "a" * 64,
+                         "version": 1, "uploaded_at": T0, "uploaded_by": AN["email"]}],
+           "approvals": [], "created_at": T0, "updated_at": T0}
+    audit, _ = wf.submit(doc, AN, T0)
+    repo.create_document(doc, audit)
+    return doc
+
+
+def test_sql_repo_round_trips_document_exactly(repo):
+    doc = make_doc(repo)
+    assert repo.get_document("d1") == doc  # cùng dạng dict như backend local
+    assert repo.list_documents(submitter=AN["email"]) == [doc]
+    assert repo.list_documents(department="Kinh doanh") == []
+
+
 def test_sql_repo_keeps_vietnamese_and_marks_notifications_read(repo):
-    repo.upsert_user({"email": "an@congty.vn", "name": "Nguyễn Văn Ấn", "role": "employee",
-                      "department": "Kỹ thuật"})
-    assert repo.get_user("an@congty.vn")["name"] == "Nguyễn Văn Ấn"
-    note = {"id": "e1__an@congty.vn", "to": "an@congty.vn", "doc_id": "d1", "code": "CT-1",
-            "message": "Chứng từ đã được duyệt", "at": "2026-11-28T00:00:00.000Z", "read": False}
+    make_doc(repo)
+    assert repo.get_user(AN["email"])["name"] == "Nguyễn Văn Ấn"
+    note = {"id": "e1__an@congty.vn", "to": AN["email"], "doc_id": "d1", "code": "CT-1",
+            "message": "Chứng từ đã được duyệt", "at": T0, "read": False}
     repo.add_notification(note)
     repo.add_notification(note)  # idempotent: không tạo trùng
-    assert len(repo.list_notifications("an@congty.vn")) == 1
-    repo.mark_notifications_read("an@congty.vn")
-    assert repo.list_notifications("an@congty.vn")[0]["read"] is True
+    [saved] = repo.list_notifications(AN["email"])
+    assert saved["code"] == repo.get_document("d1")["code"]  # số chứng từ lấy bằng phép nối
+    repo.mark_notifications_read(AN["email"])
+    assert repo.list_notifications(AN["email"])[0]["read"] is True
 
 
-def test_sql_repo_transition_writes_audit_atomically(repo):
-    doc = {"id": "d1", "code": repo.next_code(), "status": "PENDING_L1", "created_at": "x"}
-    repo.create_document(doc, {"id": "a1", "doc_id": "d1", "at": "1"})
-    repo.transition("d1", lambda d: ({"status": "APPROVED"}, {"id": "a2", "doc_id": "d1", "at": "2"}))
-    assert repo.get_document("d1")["status"] == "APPROVED"
-    assert [a["id"] for a in repo.list_audit("d1")] == ["a1", "a2"]
+def test_sql_repo_transition_writes_child_rows_and_audit_atomically(repo):
+    make_doc(repo, amount=50_000_000)
+
+    def approve(doc):
+        updates, audit, _ = wf.decide(doc, SEP, "approve", "Đồng ý", 20_000_000, T1)
+        return updates, audit
+
+    doc = repo.transition("d1", approve)
+    saved = repo.get_document("d1")
+    assert saved == doc and saved["status"] == wf.PENDING_L2
+    assert saved["approvals"] == [{"level": 1, "decision": "approve", "by": SEP["email"],
+                                   "by_name": SEP["name"], "at": T1, "comment": "Đồng ý"}]
+    assert [a["action"] for a in repo.list_audit("d1")] == ["submit", "approve"]
     assert repo.next_code().endswith("0002")
+
+
+def test_sql_repo_rolls_back_when_workflow_rejects(repo):
+    make_doc(repo)
+
+    def self_approve(doc):  # người nộp tự duyệt: workflow phải chặn
+        updates, audit, _ = wf.decide(doc, AN, "approve", "", 20_000_000, T1)
+        return updates, audit
+
+    with pytest.raises(wf.WorkflowError):
+        repo.transition("d1", self_approve)
+    assert repo.get_document("d1")["approvals"] == []
+    assert len(repo.list_audit("d1")) == 1
+
+
+def test_names_come_from_users_but_audit_keeps_history(repo):
+    make_doc(repo)
+    repo.upsert_user({**AN, "name": "Nguyễn Văn Ấn (đã đổi tên)"})
+    assert repo.get_document("d1")["submitter_name"] == "Nguyễn Văn Ấn (đã đổi tên)"
+    assert repo.list_audit("d1")[0]["actor_name"] == "Nguyễn Văn Ấn"
+
+
+def test_schema_rejects_invalid_data(repo):
+    from sqlalchemy.exc import IntegrityError
+    make_doc(repo)
+    row = {"title": "T", "type": "invoice", "description": "", "department": "Kỹ thuật",
+           "status": wf.PENDING_L1, "created_at": azure._to_dt(T0), "updated_at": azure._to_dt(T0)}
+    with pytest.raises(IntegrityError):  # khóa ngoại: người nộp không tồn tại
+        with repo.engine.begin() as conn:
+            conn.execute(azure.documents.insert().values(
+                id="d2", code="CT-X", amount=1, submitter_email="khong-co@congty.vn", **row))
+    with pytest.raises(IntegrityError):  # CHECK: số tiền âm
+        with repo.engine.begin() as conn:
+            conn.execute(azure.documents.insert().values(
+                id="d3", code="CT-Y", amount=-1, submitter_email=AN["email"], **row))
+    with pytest.raises(IntegrityError):  # CHECK: vai trò không hợp lệ
+        repo.upsert_user({**AN, "email": "x@congty.vn", "role": "boss"})
+
+
+def test_count_documents_by_status_uses_sql(repo):
+    make_doc(repo, "d1")
+    make_doc(repo, "d2")
+    assert repo.count_documents_by_status() == {wf.PENDING_L1: 2}
+
+
+def test_password_user_round_trips_optional_fields(repo):
+    user = {**AN, "status": "active", "password_hash": "scrypt:32768:8:1$abc$def",
+            "registered_at": T0, "approved_by": AN["email"], "approved_at": T1}
+    repo.upsert_user(AN)
+    repo.upsert_user(user)
+    assert repo.get_user(AN["email"]) == user
+    repo.upsert_user(SEP)
+    # Trường rỗng không được trả về: auth.is_active coi thiếu `status` là đang hoạt động
+    assert "status" not in repo.get_user(SEP["email"])
+
+
+def _legacy_database(path):
+    """Dựng database theo lược đồ JSON cũ (cột payload) như phiên bản trước."""
+    from sqlalchemy import create_engine, text
+    engine = create_engine(f"sqlite:///{path}")
+    sep = {**SEP, "status": "active"}
+    an = {**AN, "status": "active", "approved_by": SEP["email"], "approved_at": T0}
+    doc = {"id": "d1", "code": "CT-2026-0001", "title": "Hóa đơn", "type": "invoice", "amount": 1000,
+           "description": "", "department": "Kỹ thuật", "submitter": AN["email"], "submitter_name": AN["name"],
+           "status": wf.APPROVED,
+           "versions": [{"object_name": "o", "filename": "f.pdf", "content_type": "application/pdf",
+                         "size": 1, "sha256": "b" * 64, "version": 1, "uploaded_at": T0,
+                         "uploaded_by": AN["email"]}],
+           "approvals": [{"level": 1, "decision": "approve", "by": SEP["email"], "by_name": SEP["name"],
+                          "at": T1, "comment": ""}],
+           "created_at": T0, "updated_at": T1}
+    audit = {"id": "a1", "doc_id": "d1", "code": "CT-2026-0001", "at": T0, "actor": AN["email"],
+             "actor_name": AN["name"], "actor_role": "employee", "action": "submit",
+             "from_status": None, "to_status": wf.PENDING_L1, "comment": ""}
+    note = {"id": "n1", "to": AN["email"], "doc_id": "d1", "code": "CT-2026-0001", "message": "Đã duyệt",
+            "at": T1, "read": False}
+    orphan = {**note, "id": "n2", "doc_id": "khong-con"}
+    with engine.begin() as conn:
+        conn.execute(text("CREATE TABLE users (email VARCHAR(320) PRIMARY KEY, payload TEXT NOT NULL)"))
+        conn.execute(text("CREATE TABLE documents (id VARCHAR(64) PRIMARY KEY, payload TEXT NOT NULL)"))
+        conn.execute(text("CREATE TABLE audit_log (id VARCHAR(64) PRIMARY KEY, doc_id VARCHAR(64), "
+                          "at VARCHAR(40), payload TEXT NOT NULL)"))
+        conn.execute(text("CREATE TABLE notifications (id VARCHAR(400) PRIMARY KEY, recipient VARCHAR(320), "
+                          "at VARCHAR(40), payload TEXT NOT NULL)"))
+        conn.execute(text("CREATE TABLE counters (name VARCHAR(100) PRIMARY KEY, value INTEGER NOT NULL)"))
+        # An được chèn trước người duyệt mình để kiểm tra khóa ngoại tự tham chiếu
+        for user in (an, sep):
+            conn.execute(text("INSERT INTO users VALUES (:e, :p)"), {"e": user["email"], "p": json.dumps(user)})
+        conn.execute(text("INSERT INTO documents VALUES ('d1', :p)"), {"p": json.dumps(doc)})
+        conn.execute(text("INSERT INTO audit_log VALUES ('a1', 'd1', :at, :p)"), {"at": T0, "p": json.dumps(audit)})
+        for n in (note, orphan):
+            conn.execute(text("INSERT INTO notifications VALUES (:i, :r, :at, :p)"),
+                         {"i": n["id"], "r": n["to"], "at": n["at"], "p": json.dumps(n)})
+        conn.execute(text("INSERT INTO counters VALUES ('documents-2026', 1)"))
+    engine.dispose()
+    return doc
+
+
+def test_repo_refuses_to_start_on_legacy_schema(tmp_path):
+    _legacy_database(tmp_path / "old.db")
+    with pytest.raises(azure.LegacySchemaError, match="migrate_sql_schema"):
+        azure.AzureSQLRepo(f"sqlite:///{tmp_path / 'old.db'}")
+
+
+def test_migrate_legacy_schema_copies_everything(tmp_path):
+    from sqlalchemy import inspect
+    doc = _legacy_database(tmp_path / "old.db")
+    url = f"sqlite:///{tmp_path / 'old.db'}"
+    stats = azure.migrate_legacy_schema(url)
+    assert stats == {"users": 2, "documents": 1, "audit_log": 1, "notifications": 1,
+                     "skipped_notifications": 1}
+    repo = azure.AzureSQLRepo(url)  # lược đồ mới: khởi động bình thường
+    assert repo.get_document("d1") == doc
+    assert repo.get_user(AN["email"])["approved_by"] == SEP["email"]
+    assert repo.list_audit("d1")[0]["code"] == "CT-2026-0001"
+    assert [n["id"] for n in repo.list_notifications(AN["email"])] == ["n1"]
+    assert repo.next_code().endswith("0002")  # bộ đếm cũ được giữ nguyên
+    assert inspect(repo.engine).has_table("legacy_documents")  # bảng cũ giữ lại để đối chiếu
+    with pytest.raises(RuntimeError, match="không cần chuyển"):
+        azure.migrate_legacy_schema(url)
 
 
 def test_publisher_reuses_client_for_many_events(monkeypatch):
@@ -62,7 +218,7 @@ def test_publisher_reuses_client_for_many_events(monkeypatch):
 
 
 def test_worker_creates_notifications_from_event(repo):
-    repo.upsert_user({"email": "sep@congty.vn", "name": "Sếp", "role": "manager", "department": "Kỹ thuật"})
+    make_doc(repo)
     event = {"id": "e1", "type": "document.submitted", "doc_id": "d1", "code": "CT-1", "title": "Hóa đơn",
              "department": "Kỹ thuật", "submitter": "an@congty.vn", "status": "PENDING_L1",
              "actor": "an@congty.vn", "actor_name": "An", "comment": "", "at": "2026-11-28T00:00:00.000Z"}

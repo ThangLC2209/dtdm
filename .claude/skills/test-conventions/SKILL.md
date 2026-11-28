@@ -1,0 +1,34 @@
+---
+name: test-conventions
+description: Quy ước viết và chạy test cho dự án Chứng từ số (Flask, pytest). Dùng khi thêm hoặc sửa test, hoặc khi cần chạy kiểm thử trước khi commit.
+---
+
+# Quy ước kiểm thử Chứng từ số
+
+## Cấu trúc
+- `tests/test_workflow.py`: quy tắc nghiệp vụ thuần trong `app/workflow.py`. Không cần hạ tầng, không gọi mạng. Dùng hằng `NOW`, `THRESHOLD` và các dict người dùng `AN`, `CUONG`, `HOA`, `ADMIN`, `DUNG`.
+- `tests/test_app.py`: kiểm thử HTTP đầu-cuối. Fixture `app` có tham số `local` và `sql`, nên mỗi test chạy hai lần: với kho JSON và với lược đồ SQL chuẩn hóa (`AzureSQLRepo` trên SQLite). Dùng lớp `Browser` để tự gắn CSRF token như biểu mẫu thật.
+- `tests/test_azure.py`: backend Azure. Lược đồ SQL được thử trên SQLite đã bật khóa ngoại; Service Bus dùng mock. Không gọi Azure thật. Dữ liệu test phải hợp lệ với khóa ngoại: tạo người dùng và chứng từ trước (hàm `make_doc`).
+- `tests/conftest.py`: chỉ thêm thư mục gốc vào `sys.path`. Không thêm logic test vào đây.
+
+## Quy tắc viết
+1. Đặt tên hàm theo hành vi: `test_<điều kiện>_<kết quả>`, ví dụ `test_amount_at_threshold_goes_to_level_2`.
+2. Logic nghiệp vụ mới phải có test thuần trong `test_workflow.py` trước khi có test HTTP.
+3. Test HTTP chỉ kiểm tra tích hợp (route, quyền, redirect, lưu dữ liệu). Không lặp lại toàn bộ quy tắc nghiệp vụ ở đây.
+4. Mỗi test độc lập. Dùng `tmp_path` cho dữ liệu local, không ghi vào `data/` thật.
+5. Không đưa secret, email thật hay tên tài khoản Azure thật vào test. Dùng email `@example.com`.
+6. Thông báo và chú thích trong test viết bằng tiếng Việt. Tên hàm và biến giữ tiếng Anh.
+
+## Cách chạy
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements-local.txt
+python -m pytest -q
+```
+
+Nếu lỗi `ModuleNotFoundError`, thường là môi trường chưa cài `requirements-local.txt`. Hãy kiểm tra môi trường trước khi sửa code.
+
+## Trước khi báo "xong"
+- Chạy `python -m pytest -q` và báo đúng kết quả, kể cả khi có test lỗi.
+- Nếu không chạy được, nói rõ lý do và không được khẳng định test đã pass.

@@ -1,21 +1,166 @@
-"""Backend Azure: SQL, Blob Storage và Service Bus."""
+"""Backend Azure: SQL, Blob Storage và Service Bus.
+
+Lược đồ SQL được chuẩn hóa (xem docs/DATABASE.md). Repository vẫn nhận và trả về dict
+giống hệt backend local/GCP, nên routes, workflow và worker không phải thay đổi.
+"""
 from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
-from sqlalchemy import (Column, Integer, MetaData, String, Table, Unicode, UnicodeText, create_engine,
-                        select, update)
+from sqlalchemy import (BigInteger, Boolean, CheckConstraint, Column, DateTime, ForeignKey, Index,
+                        Integer, MetaData, String, Table, Unicode, create_engine, event, func, inspect,
+                        select, text, update)
+from sqlalchemy.dialects import mssql
+
+from .. import workflow as wf
 
 VN_TZ = timezone(timedelta(hours=7))
+
+# Trạng thái tài khoản, trùng với hằng số trong app/auth.py (không import để tránh phụ thuộc Flask)
+USER_STATUSES = ("pending", "active", "rejected")
+
 metadata = MetaData()
-# Dùng Unicode/UnicodeText (NVARCHAR trên Azure SQL): VARCHAR sẽ làm mất dấu tiếng Việt trong payload JSON
-users = Table("users", metadata, Column("email", Unicode(320), primary_key=True), Column("payload", UnicodeText, nullable=False))
-documents = Table("documents", metadata, Column("id", String(64), primary_key=True), Column("payload", UnicodeText, nullable=False))
-audit_log = Table("audit_log", metadata, Column("id", String(64), primary_key=True), Column("doc_id", String(64), nullable=False), Column("at", String(40), nullable=False), Column("payload", UnicodeText, nullable=False))
-notifications = Table("notifications", metadata, Column("id", Unicode(400), primary_key=True), Column("recipient", Unicode(320), nullable=False), Column("at", String(40), nullable=False), Column("payload", UnicodeText, nullable=False))
-counters = Table("counters", metadata, Column("name", String(100), primary_key=True), Column("value", Integer, nullable=False))
+
+# DATETIME2(3) trên Azure SQL (chính xác tới mili giây, như chuỗi ISO ứng dụng dùng)
+Timestamp = DateTime().with_variant(mssql.DATETIME2(3), "mssql")
+
+
+def _in(column: str, values) -> str:
+    """Biểu thức CHECK dạng `column IN ('a', 'b')` từ danh sách giá trị cố định trong code."""
+    return f"{column} IN ({', '.join(repr(v) for v in values)})"
+
+
+# Dùng Unicode (NVARCHAR) cho chuỗi tiếng Việt: VARCHAR sẽ làm mất dấu
+departments = Table(
+    "departments", metadata,
+    Column("name", Unicode(100), primary_key=True),
+)
+
+users = Table(
+    "users", metadata,
+    Column("email", Unicode(320), primary_key=True),
+    Column("name", Unicode(80), nullable=False),
+    Column("role", String(20), nullable=False),
+    Column("department", Unicode(100), ForeignKey("departments.name"), nullable=False),
+    Column("status", String(20)),  # NULL: tài khoản demo/Entra, coi như đang hoạt động
+    Column("password_hash", String(512)),
+    Column("registered_at", Timestamp),
+    Column("approved_by", Unicode(320), ForeignKey("users.email")),
+    Column("approved_at", Timestamp),
+    CheckConstraint(_in("role", wf.ROLES), name="ck_users_role"),
+    CheckConstraint(f"status IS NULL OR {_in('status', USER_STATUSES)}", name="ck_users_status"),
+)
+
+documents = Table(
+    "documents", metadata,
+    Column("id", String(64), primary_key=True),
+    Column("code", String(30), nullable=False, unique=True),
+    Column("title", Unicode(150), nullable=False),
+    Column("type", String(30), nullable=False),
+    Column("amount", BigInteger, nullable=False),
+    Column("description", Unicode(1000), nullable=False, default=""),
+    Column("department", Unicode(100), ForeignKey("departments.name"), nullable=False),
+    Column("submitter_email", Unicode(320), ForeignKey("users.email"), nullable=False),
+    Column("status", String(20), nullable=False),
+    Column("created_at", Timestamp, nullable=False),
+    Column("updated_at", Timestamp, nullable=False),
+    CheckConstraint(_in("type", wf.DOC_TYPES), name="ck_documents_type"),
+    CheckConstraint(_in("status", wf.STATUS_LABELS), name="ck_documents_status"),
+    CheckConstraint("amount >= 0", name="ck_documents_amount"),
+    Index("ix_documents_status", "status"),
+    Index("ix_documents_department", "department"),
+    Index("ix_documents_submitter", "submitter_email"),
+    Index("ix_documents_created_at", "created_at"),
+)
+
+document_versions = Table(
+    "document_versions", metadata,
+    Column("doc_id", String(64), ForeignKey("documents.id"), primary_key=True),
+    Column("version", Integer, primary_key=True),
+    Column("object_name", Unicode(500), nullable=False),
+    Column("filename", Unicode(255), nullable=False),
+    Column("content_type", String(150), nullable=False),
+    Column("size", BigInteger, nullable=False),
+    Column("sha256", String(64), nullable=False),
+    Column("uploaded_at", Timestamp, nullable=False),
+    Column("uploaded_by", Unicode(320), ForeignKey("users.email"), nullable=False),
+    CheckConstraint("version >= 1", name="ck_versions_version"),
+)
+
+approvals = Table(
+    "approvals", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("doc_id", String(64), ForeignKey("documents.id"), nullable=False),
+    Column("level", Integer, nullable=False),
+    Column("decision", String(10), nullable=False),
+    Column("by_email", Unicode(320), ForeignKey("users.email"), nullable=False),
+    Column("at", Timestamp, nullable=False),
+    Column("comment", Unicode(500), nullable=False, default=""),
+    CheckConstraint("level IN (1, 2)", name="ck_approvals_level"),
+    CheckConstraint(_in("decision", ("approve", "reject")), name="ck_approvals_decision"),
+    Index("ix_approvals_doc", "doc_id"),
+)
+
+audit_log = Table(
+    "audit_log", metadata,
+    Column("id", String(64), primary_key=True),
+    Column("doc_id", String(64), ForeignKey("documents.id"), nullable=False),
+    Column("at", Timestamp, nullable=False),
+    Column("actor_email", Unicode(320), ForeignKey("users.email"), nullable=False),
+    # Tên và vai trò lưu theo thời điểm thao tác: nhật ký phải giữ đúng lịch sử
+    Column("actor_name", Unicode(80), nullable=False),
+    Column("actor_role", String(20), nullable=False),
+    Column("action", String(20), nullable=False),
+    Column("from_status", String(20)),
+    Column("to_status", String(20), nullable=False),
+    Column("comment", Unicode(1000), nullable=False, default=""),
+    CheckConstraint(_in("action", wf.ACTION_LABELS), name="ck_audit_action"),
+    Index("ix_audit_doc_at", "doc_id", "at"),
+    Index("ix_audit_at", "at"),
+)
+
+notifications = Table(
+    "notifications", metadata,
+    Column("id", Unicode(400), primary_key=True),
+    Column("recipient", Unicode(320), ForeignKey("users.email"), nullable=False),
+    Column("doc_id", String(64), ForeignKey("documents.id"), nullable=False),
+    Column("message", Unicode(1000), nullable=False),
+    Column("at", Timestamp, nullable=False),
+    Column("is_read", Boolean, nullable=False, default=False),
+    Index("ix_notifications_recipient_at", "recipient", "at"),
+)
+
+counters = Table(
+    "counters", metadata,
+    Column("name", String(100), primary_key=True),
+    Column("value", Integer, nullable=False),
+)
+
+LEGACY_TABLES = ("users", "documents", "audit_log", "notifications")
+
+
+class LegacySchemaError(RuntimeError):
+    """Database còn lược đồ cũ (JSON trong cột payload), cần chạy script chuyển đổi."""
+
+
+# ---------------------------------------------------------------------------- chuyển kiểu
+def _to_dt(value: str | None) -> datetime | None:
+    """Chuỗi ISO ('2026-11-16T03:00:00.000Z') -> datetime UTC không múi giờ để lưu DATETIME2."""
+    if not value:
+        return None
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+    return parsed
+
+
+def _from_dt(value: datetime | None) -> str | None:
+    """datetime UTC -> đúng định dạng chuỗi mà services.now_iso() sinh ra."""
+    if value is None:
+        return None
+    return value.replace(tzinfo=timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def _payload(value: dict) -> str:
@@ -36,31 +181,160 @@ def _credential():
     )
 
 
-class AzureSQLRepo:
-    """Repository SQL; cập nhật chứng từ và audit log theo cùng transaction."""
+def _enable_sqlite_foreign_keys(engine) -> None:
+    """SQLite (dùng trong test) mặc định bỏ qua khóa ngoại; bật lên để giống Azure SQL."""
+    if engine.dialect.name != "sqlite":
+        return
 
-    def __init__(self, url: str):
+    @event.listens_for(engine, "connect")
+    def _on_connect(dbapi_connection, _record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+
+def has_legacy_schema(engine) -> bool:
+    """Bảng `documents` có cột `payload` nghĩa là đang dùng lược đồ JSON cũ."""
+    inspector = inspect(engine)
+    if not inspector.has_table("documents"):
+        return False
+    return "payload" in {column["name"] for column in inspector.get_columns("documents")}
+
+
+# ---------------------------------------------------------------------------- repository
+class AzureSQLRepo:
+    """Repository SQL chuẩn hóa; cập nhật chứng từ và nhật ký trong cùng transaction."""
+
+    def __init__(self, url: str, create_schema: bool = True):
         if not url:
             raise ValueError("Cần cấu hình AZURE_SQL_URL.")
         self.engine = create_engine(url, pool_pre_ping=True, pool_recycle=1800)
+        _enable_sqlite_foreign_keys(self.engine)
+        if not create_schema:
+            return
+        if has_legacy_schema(self.engine):
+            raise LegacySchemaError(
+                "Azure SQL đang dùng lược đồ cũ (JSON trong cột payload). "
+                "Hãy sao lưu database rồi chạy: python scripts/migrate_sql_schema.py")
         metadata.create_all(self.engine)
+        with self.engine.begin() as conn:
+            for name in wf.DEPARTMENTS:
+                self._ensure_department(conn, name)
 
+    # ---- hàm nội bộ ----
+    @staticmethod
+    def _ensure_department(conn, name: str) -> None:
+        exists = conn.execute(select(departments.c.name).where(departments.c.name == name)).first()
+        if exists is None:
+            conn.execute(departments.insert().values(name=name))
+
+    @staticmethod
+    def _user_from_row(row) -> dict:
+        user = {"email": row.email, "name": row.name, "role": row.role, "department": row.department}
+        # Chỉ trả về trường có giá trị: auth.is_active coi tài khoản thiếu `status` là đang hoạt động
+        optional = {
+            "status": row.status,
+            "password_hash": row.password_hash,
+            "registered_at": _from_dt(row.registered_at),
+            "approved_by": row.approved_by,
+            "approved_at": _from_dt(row.approved_at),
+        }
+        user.update({key: value for key, value in optional.items() if value is not None})
+        return user
+
+    @staticmethod
+    def _user_values(user: dict) -> dict:
+        return {
+            "name": user["name"],
+            "role": user["role"],
+            "department": user["department"],
+            "status": user.get("status"),
+            "password_hash": user.get("password_hash"),
+            "registered_at": _to_dt(user.get("registered_at")),
+            "approved_by": user.get("approved_by"),
+            "approved_at": _to_dt(user.get("approved_at")),
+        }
+
+    @staticmethod
+    def _insert_version(conn, doc_id: str, version: dict) -> None:
+        conn.execute(document_versions.insert().values(
+            doc_id=doc_id, version=version["version"], object_name=version["object_name"],
+            filename=version["filename"], content_type=version["content_type"], size=version["size"],
+            sha256=version["sha256"], uploaded_at=_to_dt(version["uploaded_at"]),
+            uploaded_by=version["uploaded_by"]))
+
+    @staticmethod
+    def _insert_approval(conn, doc_id: str, approval: dict) -> None:
+        conn.execute(approvals.insert().values(
+            doc_id=doc_id, level=approval["level"], decision=approval["decision"],
+            by_email=approval["by"], at=_to_dt(approval["at"]), comment=approval.get("comment") or ""))
+
+    @staticmethod
+    def _insert_audit(conn, audit: dict) -> None:
+        conn.execute(audit_log.insert().values(
+            id=audit["id"], doc_id=audit["doc_id"], at=_to_dt(audit["at"]), actor_email=audit["actor"],
+            actor_name=audit["actor_name"], actor_role=audit["actor_role"], action=audit["action"],
+            from_status=audit.get("from_status"), to_status=audit["to_status"],
+            comment=audit.get("comment") or ""))
+
+    def _load_documents(self, conn, where=None, lock: bool = False) -> list[dict]:
+        """Đọc chứng từ kèm phiên bản tệp và lượt duyệt, ghép tên người từ bảng users."""
+        if lock:
+            # Khóa riêng dòng chứng từ (không kèm phép nối) để giữ đúng một dòng bị khóa
+            conn.execute(select(documents.c.id).where(where).with_for_update()).all()
+        query = (select(documents, users.c.name.label("submitter_name"))
+                 .join(users, users.c.email == documents.c.submitter_email))
+        if where is not None:
+            query = query.where(where)
+        rows = conn.execute(query).all()
+        if not rows:
+            return []
+        ids = [row.id for row in rows]
+        versions: dict[str, list[dict]] = {doc_id: [] for doc_id in ids}
+        for v in conn.execute(select(document_versions).where(document_versions.c.doc_id.in_(ids))
+                              .order_by(document_versions.c.doc_id, document_versions.c.version)):
+            versions[v.doc_id].append({
+                "object_name": v.object_name, "filename": v.filename, "content_type": v.content_type,
+                "size": v.size, "sha256": v.sha256, "version": v.version,
+                "uploaded_at": _from_dt(v.uploaded_at), "uploaded_by": v.uploaded_by,
+            })
+        decisions: dict[str, list[dict]] = {doc_id: [] for doc_id in ids}
+        approver = users.alias("approver")
+        for a in conn.execute(select(approvals, approver.c.name.label("by_name"))
+                              .join(approver, approver.c.email == approvals.c.by_email)
+                              .where(approvals.c.doc_id.in_(ids)).order_by(approvals.c.id)):
+            decisions[a.doc_id].append({
+                "level": a.level, "decision": a.decision, "by": a.by_email, "by_name": a.by_name,
+                "at": _from_dt(a.at), "comment": a.comment,
+            })
+        return [{
+            "id": row.id, "code": row.code, "title": row.title, "type": row.type,
+            "amount": row.amount, "description": row.description, "department": row.department,
+            "submitter": row.submitter_email, "submitter_name": row.submitter_name,
+            "status": row.status, "versions": versions[row.id], "approvals": decisions[row.id],
+            "created_at": _from_dt(row.created_at), "updated_at": _from_dt(row.updated_at),
+        } for row in rows]
+
+    # ---- người dùng ----
     def get_user(self, email: str) -> dict | None:
         with self.engine.connect() as conn:
-            value = conn.execute(select(users.c.payload).where(users.c.email == email)).scalar_one_or_none()
-        return json.loads(value) if value else None
+            row = conn.execute(select(users).where(users.c.email == email)).first()
+        return self._user_from_row(row) if row else None
 
     def list_users(self) -> list[dict]:
         with self.engine.connect() as conn:
-            values = conn.execute(select(users.c.payload)).scalars().all()
-        return sorted((json.loads(value) for value in values), key=lambda user: user["email"])
+            rows = conn.execute(select(users).order_by(users.c.email)).all()
+        return [self._user_from_row(row) for row in rows]
 
     def upsert_user(self, user: dict) -> None:
+        values = self._user_values(user)
         with self.engine.begin() as conn:
-            result = conn.execute(update(users).where(users.c.email == user["email"]).values(payload=_payload(user)))
+            self._ensure_department(conn, user["department"])
+            result = conn.execute(update(users).where(users.c.email == user["email"]).values(**values))
             if result.rowcount == 0:
-                conn.execute(users.insert().values(email=user["email"], payload=_payload(user)))
+                conn.execute(users.insert().values(email=user["email"], **values))
 
+    # ---- chứng từ ----
     def next_code(self) -> str:
         year = datetime.now(VN_TZ).year
         name = f"documents-{year}"
@@ -75,67 +349,208 @@ class AzureSQLRepo:
 
     def create_document(self, doc: dict, audit: dict) -> None:
         with self.engine.begin() as conn:
-            conn.execute(documents.insert().values(id=doc["id"], payload=_payload(doc)))
-            conn.execute(audit_log.insert().values(id=audit["id"], doc_id=audit["doc_id"], at=audit["at"], payload=_payload(audit)))
+            self._ensure_department(conn, doc["department"])
+            conn.execute(documents.insert().values(
+                id=doc["id"], code=doc["code"], title=doc["title"], type=doc["type"],
+                amount=doc["amount"], description=doc.get("description") or "",
+                department=doc["department"], submitter_email=doc["submitter"], status=doc["status"],
+                created_at=_to_dt(doc["created_at"]), updated_at=_to_dt(doc["updated_at"])))
+            for version in doc.get("versions", []):
+                self._insert_version(conn, doc["id"], version)
+            for approval in doc.get("approvals", []):
+                self._insert_approval(conn, doc["id"], approval)
+            self._insert_audit(conn, audit)
 
     def get_document(self, doc_id: str) -> dict | None:
         with self.engine.connect() as conn:
-            value = conn.execute(select(documents.c.payload).where(documents.c.id == doc_id)).scalar_one_or_none()
-        return json.loads(value) if value else None
+            found = self._load_documents(conn, documents.c.id == doc_id)
+        return found[0] if found else None
 
     def list_documents(self, submitter: str | None = None, department: str | None = None) -> list[dict]:
+        where = None
+        for condition in ((documents.c.submitter_email == submitter) if submitter else None,
+                          (documents.c.department == department) if department else None):
+            if condition is not None:
+                where = condition if where is None else (where & condition)
         with self.engine.connect() as conn:
-            values = conn.execute(select(documents.c.payload)).scalars().all()
-        result = [json.loads(value) for value in values]
-        if submitter:
-            result = [doc for doc in result if doc["submitter"] == submitter]
-        if department:
-            result = [doc for doc in result if doc["department"] == department]
+            result = self._load_documents(conn, where)
         return sorted(result, key=lambda doc: doc["created_at"], reverse=True)
 
     def transition(self, doc_id: str, fn) -> dict:
+        """Khóa dòng chứng từ, áp dụng thay đổi của workflow và ghi nhật ký trong một transaction."""
         with self.engine.begin() as conn:
-            row = conn.execute(select(documents.c.payload).where(documents.c.id == doc_id).with_for_update()).first()
-            if row is None:
+            found = self._load_documents(conn, documents.c.id == doc_id, lock=True)
+            if not found:
                 raise KeyError(doc_id)
-            doc = json.loads(row[0])
-            updates, audit = fn(dict(doc))
+            doc = found[0]
+            updates, audit = fn(json.loads(_payload(doc)))  # bản sao sâu: fn không sửa được doc gốc
+
+            scalar = {}
+            if "status" in updates:
+                scalar["status"] = updates["status"]
+            if "updated_at" in updates:
+                scalar["updated_at"] = _to_dt(updates["updated_at"])
+            if scalar:
+                conn.execute(update(documents).where(documents.c.id == doc_id).values(**scalar))
+            # Workflow trả về toàn bộ danh sách; chỉ ghi các phần tử mới thêm vào cuối
+            for version in updates.get("versions", [])[len(doc["versions"]):]:
+                self._insert_version(conn, doc_id, version)
+            for approval in updates.get("approvals", [])[len(doc["approvals"]):]:
+                self._insert_approval(conn, doc_id, approval)
+            self._insert_audit(conn, audit)
             doc.update(updates)
-            conn.execute(update(documents).where(documents.c.id == doc_id).values(payload=_payload(doc)))
-            conn.execute(audit_log.insert().values(id=audit["id"], doc_id=audit["doc_id"], at=audit["at"], payload=_payload(audit)))
             return doc
 
+    # ---- nhật ký ----
     def list_audit(self, doc_id: str | None = None, limit: int = 200) -> list[dict]:
-        query = select(audit_log.c.payload)
+        query = select(audit_log, documents.c.code).join(documents, documents.c.id == audit_log.c.doc_id)
         if doc_id:
-            query = query.where(audit_log.c.doc_id == doc_id).order_by(audit_log.c.at)
+            query = query.where(audit_log.c.doc_id == doc_id).order_by(audit_log.c.at, audit_log.c.id)
         else:
             query = query.order_by(audit_log.c.at.desc()).limit(limit)
         with self.engine.connect() as conn:
-            values = conn.execute(query).scalars().all()
-        return [json.loads(value) for value in values]
+            rows = conn.execute(query).all()
+        return [{
+            "id": r.id, "doc_id": r.doc_id, "code": r.code, "at": _from_dt(r.at), "actor": r.actor_email,
+            "actor_name": r.actor_name, "actor_role": r.actor_role, "action": r.action,
+            "from_status": r.from_status, "to_status": r.to_status, "comment": r.comment,
+        } for r in rows]
 
+    # ---- thông báo ----
     def add_notification(self, notification: dict) -> None:
         with self.engine.begin() as conn:
             exists = conn.execute(select(notifications.c.id).where(notifications.c.id == notification["id"])).first()
-            if exists is None:
-                conn.execute(notifications.insert().values(id=notification["id"], recipient=notification["to"], at=notification["at"], payload=_payload(notification)))
+            if exists is None:  # khóa theo id: sự kiện giao lại không tạo bản sao
+                conn.execute(notifications.insert().values(
+                    id=notification["id"], recipient=notification["to"], doc_id=notification["doc_id"],
+                    message=notification["message"], at=_to_dt(notification["at"]),
+                    is_read=bool(notification.get("read"))))
 
     def list_notifications(self, email: str, limit: int = 50) -> list[dict]:
+        query = (select(notifications, documents.c.code)
+                 .join(documents, documents.c.id == notifications.c.doc_id)
+                 .where(notifications.c.recipient == email)
+                 .order_by(notifications.c.at.desc()).limit(limit))
         with self.engine.connect() as conn:
-            values = conn.execute(select(notifications.c.payload).where(notifications.c.recipient == email).order_by(notifications.c.at.desc()).limit(limit)).scalars().all()
-        return [json.loads(value) for value in values]
+            rows = conn.execute(query).all()
+        return [{
+            "id": r.id, "to": r.recipient, "doc_id": r.doc_id, "code": r.code, "message": r.message,
+            "at": _from_dt(r.at), "read": bool(r.is_read),
+        } for r in rows]
 
     def mark_notifications_read(self, email: str) -> None:
         with self.engine.begin() as conn:
-            rows = conn.execute(select(notifications.c.id, notifications.c.payload).where(notifications.c.recipient == email)).all()
-            for row in rows:
-                item = json.loads(row.payload)
-                if not item.get("read"):
-                    item["read"] = True
-                    conn.execute(update(notifications).where(notifications.c.id == row.id).values(payload=_payload(item)))
+            conn.execute(update(notifications)
+                         .where(notifications.c.recipient == email, notifications.c.is_read.is_(False))
+                         .values(is_read=True))
+
+    # ---- thống kê (nền cho chức năng báo cáo) ----
+    def count_documents_by_status(self) -> dict[str, int]:
+        """Đếm chứng từ theo trạng thái bằng SQL; lược đồ JSON cũ không làm được việc này."""
+        with self.engine.connect() as conn:
+            rows = conn.execute(select(documents.c.status, func.count()).group_by(documents.c.status)).all()
+        return {status: count for status, count in rows}
 
 
+# ---------------------------------------------------------------------------- chuyển lược đồ
+def _rename_table(conn, old: str, new: str) -> None:
+    if conn.dialect.name == "mssql":
+        conn.execute(text("EXEC sp_rename :old, :new"), {"old": old, "new": new})
+    else:
+        conn.execute(text(f'ALTER TABLE "{old}" RENAME TO "{new}"'))
+
+
+def migrate_legacy_schema(url: str) -> dict[str, int]:
+    """Chuyển dữ liệu từ lược đồ JSON cũ sang lược đồ chuẩn hóa trong một transaction.
+
+    Bảng cũ được đổi tên thành legacy_* và giữ lại để đối chiếu. Trả về số bản ghi đã chép.
+    """
+    engine = AzureSQLRepo(url, create_schema=False).engine
+    if not has_legacy_schema(engine):
+        raise RuntimeError("Không thấy lược đồ cũ (bảng documents có cột payload); không cần chuyển.")
+    inspector = inspect(engine)
+    present = [name for name in LEGACY_TABLES if inspector.has_table(name)]
+    stats = {"users": 0, "documents": 0, "audit_log": 0, "notifications": 0, "skipped_notifications": 0}
+
+    with engine.begin() as conn:
+        for name in present:
+            _rename_table(conn, name, f"legacy_{name}")
+        metadata.create_all(conn)
+
+        def legacy_rows(name: str) -> list[dict]:
+            if name not in present:
+                return []
+            return [json.loads(value) for value in
+                    conn.execute(text(f"SELECT payload FROM legacy_{name}")).scalars()]
+
+        for name in wf.DEPARTMENTS:
+            AzureSQLRepo._ensure_department(conn, name)
+
+        # Người dùng: chèn trước với approved_by rỗng, cập nhật sau để khóa ngoại tự tham chiếu không lỗi
+        old_users = legacy_rows("users")
+        known = set()
+        for user in old_users:
+            AzureSQLRepo._ensure_department(conn, user["department"])
+            values = AzureSQLRepo._user_values(user)
+            values["approved_by"] = None
+            conn.execute(users.insert().values(email=user["email"], **values))
+            known.add(user["email"])
+            stats["users"] += 1
+
+        def ensure_user(email: str, department: str, name: str | None = None) -> None:
+            """Người được tham chiếu nhưng không còn hồ sơ: tạo hồ sơ bị khóa để giữ khóa ngoại."""
+            if email in known:
+                return
+            AzureSQLRepo._ensure_department(conn, department)
+            conn.execute(users.insert().values(email=email, name=(name or email)[:80], role="employee",
+                                               department=department, status="rejected"))
+            known.add(email)
+
+        for user in old_users:
+            if user.get("approved_by"):
+                ensure_user(user["approved_by"], user["department"])
+                conn.execute(update(users).where(users.c.email == user["email"])
+                             .values(approved_by=user["approved_by"]))
+
+        doc_ids = set()
+        for doc in legacy_rows("documents"):
+            ensure_user(doc["submitter"], doc["department"], doc.get("submitter_name"))
+            for version in doc.get("versions", []):
+                ensure_user(version["uploaded_by"], doc["department"])
+            for approval in doc.get("approvals", []):
+                ensure_user(approval["by"], doc["department"], approval.get("by_name"))
+            AzureSQLRepo._ensure_department(conn, doc["department"])
+            conn.execute(documents.insert().values(
+                id=doc["id"], code=doc["code"], title=doc["title"], type=doc["type"],
+                amount=doc["amount"], description=doc.get("description") or "",
+                department=doc["department"], submitter_email=doc["submitter"], status=doc["status"],
+                created_at=_to_dt(doc["created_at"]),
+                updated_at=_to_dt(doc.get("updated_at") or doc["created_at"])))
+            for version in doc.get("versions", []):
+                AzureSQLRepo._insert_version(conn, doc["id"], version)
+            for approval in doc.get("approvals", []):
+                AzureSQLRepo._insert_approval(conn, doc["id"], approval)
+            doc_ids.add(doc["id"])
+            stats["documents"] += 1
+
+        for audit in legacy_rows("audit_log"):
+            ensure_user(audit["actor"], wf.DEPARTMENTS[0], audit.get("actor_name"))
+            AzureSQLRepo._insert_audit(conn, audit)
+            stats["audit_log"] += 1
+
+        for note in legacy_rows("notifications"):
+            if note["doc_id"] not in doc_ids:
+                stats["skipped_notifications"] += 1  # chứng từ không còn: bỏ qua thông báo mồ côi
+                continue
+            ensure_user(note["to"], wf.DEPARTMENTS[0])
+            conn.execute(notifications.insert().values(
+                id=note["id"], recipient=note["to"], doc_id=note["doc_id"], message=note["message"],
+                at=_to_dt(note["at"]), is_read=bool(note.get("read"))))
+            stats["notifications"] += 1
+    return stats
+
+
+# ---------------------------------------------------------------------------- Blob, Service Bus
 class AzureBlobStorage:
     def __init__(self, account_url: str, container_name: str):
         from azure.storage.blob import BlobServiceClient

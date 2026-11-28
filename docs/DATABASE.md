@@ -1,0 +1,119 @@
+# Thiết kế cơ sở dữ liệu (Azure SQL)
+
+Tài liệu này mô tả lược đồ quan hệ mà backend Azure (`app/backends/azure.py`) dùng. Backend `local` (JSON) và `gcp` (Firestore) không dùng lược đồ này.
+
+## Sơ đồ quan hệ
+
+```mermaid
+erDiagram
+    departments ||--o{ users : "thuộc"
+    departments ||--o{ documents : "của"
+    users ||--o{ documents : "nộp"
+    users ||--o{ users : "duyệt tài khoản"
+    documents ||--|{ document_versions : "có"
+    users ||--o{ document_versions : "tải lên"
+    documents ||--o{ approvals : "được xử lý"
+    users ||--o{ approvals : "xử lý"
+    documents ||--o{ audit_log : "ghi nhật ký"
+    users ||--o{ audit_log : "thực hiện"
+    documents ||--o{ notifications : "liên quan"
+    users ||--o{ notifications : "nhận"
+
+    departments {
+        nvarchar name PK
+    }
+    users {
+        nvarchar email PK
+        nvarchar name
+        varchar role "employee | manager | accountant | admin"
+        nvarchar department FK
+        varchar status "NULL | pending | active | rejected"
+        varchar password_hash "NULL nếu dùng Entra/demo"
+        datetime2 registered_at
+        nvarchar approved_by FK
+        datetime2 approved_at
+    }
+    documents {
+        varchar id PK
+        varchar code UK "CT-năm-số"
+        nvarchar title
+        varchar type
+        bigint amount "đồng"
+        nvarchar description
+        nvarchar department FK
+        nvarchar submitter_email FK
+        varchar status
+        datetime2 created_at
+        datetime2 updated_at
+    }
+    document_versions {
+        varchar doc_id PK,FK
+        int version PK
+        nvarchar object_name
+        nvarchar filename
+        varchar content_type
+        bigint size
+        char sha256
+        datetime2 uploaded_at
+        nvarchar uploaded_by FK
+    }
+    approvals {
+        int id PK
+        varchar doc_id FK
+        int level "1 hoặc 2"
+        varchar decision "approve | reject"
+        nvarchar by_email FK
+        datetime2 at
+        nvarchar comment
+    }
+    audit_log {
+        varchar id PK
+        varchar doc_id FK
+        datetime2 at
+        nvarchar actor_email FK
+        nvarchar actor_name "ảnh chụp lúc thao tác"
+        varchar actor_role "ảnh chụp lúc thao tác"
+        varchar action
+        varchar from_status
+        varchar to_status
+        nvarchar comment
+    }
+    notifications {
+        nvarchar id PK "id sự kiện + người nhận"
+        nvarchar recipient FK
+        varchar doc_id FK
+        nvarchar message
+        datetime2 at
+        bit is_read
+    }
+    counters {
+        varchar name PK
+        int value
+    }
+```
+
+## Các quyết định thiết kế
+
+- **Chuẩn hóa dạng 3NF.** Tên người nộp (`submitter_name`), tên người duyệt (`by_name`) và số chứng từ trong nhật ký, thông báo được lấy bằng phép nối với `users` và `documents`, không lưu lặp lại.
+- **Ngoại lệ có chủ đích:** `audit_log.actor_name` và `audit_log.actor_role` lưu giá trị *tại thời điểm thao tác*. Nhật ký kiểm toán phải giữ đúng lịch sử, kể cả khi người dùng đổi tên hoặc đổi vai trò sau này.
+- **Phiên bản tệp và lượt duyệt là bảng con** (`document_versions`, `approvals`) thay vì mảng JSON. Nhờ đó có thể truy vấn, ví dụ "ai đã duyệt bao nhiêu chứng từ trong tháng".
+- **Ràng buộc CHECK** cho `role`, `status`, `type`, `decision`, `action`, `level`, `amount >= 0`, để dữ liệu sai bị chặn ngay ở tầng cơ sở dữ liệu.
+- **Không có ON DELETE CASCADE.** Ứng dụng không xóa chứng từ, và SQL Server không cho nhiều đường cascade tới cùng một bảng.
+- **Chỉ mục** cho các cột hay lọc: `documents(status)`, `documents(department)`, `documents(submitter_email)`, `documents(created_at)`, `audit_log(doc_id, at)`, `notifications(recipient, at)`.
+- **Kiểu dữ liệu:** chuỗi tiếng Việt dùng `NVARCHAR` để không mất dấu. Thời gian lưu `DATETIME2(3)` theo UTC. Ứng dụng vẫn nhận và trả về chuỗi ISO như `2026-11-16T03:00:00.000Z`.
+- **`counters`** sinh số chứng từ tăng dần theo năm, khóa dòng trong transaction để hai người nộp cùng lúc không trùng số.
+
+## Chuyển từ lược đồ cũ
+
+Phiên bản trước lưu mỗi bản ghi thành một chuỗi JSON trong cột `payload`. Khi khởi động, ứng dụng phát hiện lược đồ cũ và **từ chối chạy** kèm hướng dẫn, để không ghi lẫn hai kiểu dữ liệu.
+
+Để chuyển dữ liệu:
+
+```powershell
+$env:AZURE_SQL_URL = "<SQLAlchemy URL tới Azure SQL>"
+python scripts/migrate_sql_schema.py
+```
+
+Script đổi tên các bảng cũ thành `legacy_users`, `legacy_documents`, `legacy_audit_log`, `legacy_notifications`, tạo lược đồ mới và chép dữ liệu sang trong một transaction. Nếu có lỗi, toàn bộ được hoàn tác. Bảng `legacy_*` được giữ lại để đối chiếu, chỉ xóa thủ công sau khi đã kiểm tra.
+
+Nên sao lưu database trước khi chạy (Azure Portal > SQL database > Export, hoặc dùng bản point-in-time restore).

@@ -13,7 +13,7 @@
 
 - Flask, Python 3.11+
 - Đăng nhập thật: Microsoft Entra ID (OIDC authorization-code)
-- Dữ liệu: Azure SQL; tệp riêng tư: Azure Blob Storage
+- Dữ liệu: Azure SQL với lược đồ quan hệ chuẩn hóa (xem [docs/DATABASE.md](docs/DATABASE.md)); tệp riêng tư: Azure Blob Storage
 - Sự kiện/thông báo: Azure Service Bus
 - Container: Azure Container Apps
 - Azure SDK dùng managed identity; bí mật phải đặt bằng secret/Key Vault.

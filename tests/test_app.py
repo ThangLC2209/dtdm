@@ -15,10 +15,22 @@ CUONG, DUNG = "cuong.le@example.com", "dung.pham@example.com"
 HOA, ADMIN = "hoa.vu@example.com", "admin@example.com"
 
 
-@pytest.fixture
-def app(tmp_path):
-    return create_app({"BACKEND": "local", "AUTH_MODE": "demo", "DATA_DIR": str(tmp_path),
-                       "TESTING": True, "SECRET_KEY": "test"})
+@pytest.fixture(params=["local", "sql"])
+def app(request, tmp_path):
+    """Chạy mỗi test HTTP hai lần: với kho JSON local và với lược đồ SQL chuẩn hóa (SQLite)."""
+    application = create_app({"BACKEND": "local", "AUTH_MODE": "demo", "DATA_DIR": str(tmp_path),
+                              "TESTING": True, "SECRET_KEY": "test"})
+    if request.param == "sql":
+        from app import worker
+        from app.backends import local
+        from app.backends.azure import AzureSQLRepo
+        svc = application.extensions["svc"]
+        sql_repo = AzureSQLRepo(f"sqlite:///{tmp_path / 'chungtu.db'}")
+        for user in svc.repo.list_users():
+            sql_repo.upsert_user(user)
+        svc.repo = sql_repo
+        svc.publisher = local.LocalPublisher(lambda event: worker.handle_event(sql_repo, event))
+    return application
 
 
 @pytest.fixture
