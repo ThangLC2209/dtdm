@@ -141,7 +141,16 @@
       <dl class="facts">
         <dt>Số chứng từ</dt><dd class="code">{{ doc.code }}</dd>
         <dt>Loại</dt><dd>{{ DOC_TYPES[doc.type] }}</dd>
-        <dt>Số tiền</dt><dd><strong>{{ doc.amount|money }}</strong>{% if doc.amount >= threshold %} <span class="pill">cần duyệt 2 cấp</span>{% endif %}</dd>
+        {% if doc.doc_date %}<dt>Ngày chứng từ</dt><dd>{{ doc.doc_date.split('-')|reverse|join('/') }}</dd>{% endif %}
+        {% if doc.partner_name %}<dt>Đối tác</dt><dd>{{ doc.partner_name }}{% if doc.partner_tax_code %}<small class="muted block">MST {{ doc.partner_tax_code }}</small>{% endif %}</dd>{% endif %}
+        {% if doc.invoice_number %}<dt>Hóa đơn</dt><dd>Ký hiệu <span class="code">{{ doc.invoice_symbol }}</span> · Số <span class="code">{{ doc.invoice_number }}</span></dd>{% endif %}
+        {% if doc.amount_before_tax is defined %}
+        <dt>Tiền trước thuế</dt><dd>{{ doc.amount_before_tax|money }}</dd>
+        <dt>Thuế GTGT</dt><dd>{% if doc.vat_rate is defined %}{{ doc.vat_rate }}% · {{ doc.vat_amount|money }}{% else %}Không áp dụng{% endif %}</dd>
+        {% endif %}
+        <dt>{% if doc.amount_before_tax is defined %}Tổng thanh toán{% else %}Số tiền{% endif %}</dt>
+        <dd><strong>{{ doc.amount|money }}</strong>{% if doc.amount >= threshold %} <span class="pill">cần duyệt 2 cấp</span>{% endif %}
+          <small class="muted block">Bằng chữ: {{ doc.amount|money_words }}</small></dd>
         <dt>Người nộp</dt><dd>{{ doc.submitter_name }}<small class="muted block">{{ doc.submitter }}</small></dd>
         <dt>Bộ phận</dt><dd>{{ doc.department }}</dd>
         <dt>Ngày nộp</dt><dd>{{ doc.created_at|vntime }}</dd>

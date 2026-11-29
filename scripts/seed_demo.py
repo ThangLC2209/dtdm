@@ -7,6 +7,7 @@ Kịch bản đi qua đúng các trang web như người dùng thật: nộp, du
 import io
 import os
 import sys
+from datetime import date, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -49,6 +50,8 @@ def make_pdf(lines: list[str]) -> bytes:
 
 
 class Session:
+    invoices = 0  # số hóa đơn mẫu tăng dần để không trùng nhau
+
     def __init__(self, app, email):
         self.client = app.test_client()
         self.client.get("/login")
@@ -62,11 +65,16 @@ class Session:
         return self.client.post(url, data={"csrf_token": token, **data},
                                 content_type="multipart/form-data")
 
-    def submit(self, title, doc_type, amount, description, filename):
+    def submit(self, title, doc_type, amount, description, filename, partner="Công ty TNHH Đối tác Demo"):
         pdf = make_pdf(["CHUNG TU DEMO", title_ascii(title), f"So tien: {amount} VND",
                         "Tep mau phuc vu trinh dien do an Dien toan dam may."])
+        Session.invoices += 1
         response = self.post("/documents", {
             "title": title, "type": doc_type, "amount": amount, "description": description,
+            "doc_date": (date.today() - timedelta(days=3)).isoformat(),
+            "partner_name": partner, "partner_tax_code": "0101234567",
+            "invoice_symbol": "1C26TAA", "invoice_number": str(Session.invoices),
+            "vat_rate": "10" if doc_type == "invoice" else "", "attest": "1",
             "file": (io.BytesIO(pdf), filename)})
         return response.headers["Location"].rstrip("/").split("/")[-1]
 

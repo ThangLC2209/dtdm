@@ -195,6 +195,8 @@ Kiểm tra: nộp một chứng từ bằng tài khoản nhân viên và xem tr�
 
 Khi code thay đổi, chạy lại lệnh ở Bước 4. Script giữ nguyên dữ liệu và tài nguyên, chỉ build image mới và cập nhật Container Apps.
 
+Lần khởi động đầu sau khi nâng cấp, ứng dụng tự thêm các cột còn thiếu vào Azure SQL (ví dụ các cột thông tin kế toán của bảng `documents`: ngày chứng từ, đối tác, mã số thuế, hóa đơn, thuế GTGT). Cột mới cho phép NULL nên chứng từ cũ giữ nguyên; không cần chạy migration thủ công. Managed identity đã có quyền `db_ddladmin` (Bước 5) nên thao tác này thực hiện được. Nên sao lưu database trước khi nâng cấp phiên bản lớn.
+
 ## Xử lý sự cố thường gặp
 
 | Hiện tượng | Nguyên nhân thường gặp | Cách xử lý |

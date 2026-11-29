@@ -8,6 +8,7 @@
 
 **Chứng từ**
 - Nộp chứng từ kèm tệp PDF, PNG, JPG, DOCX hoặc XLSX (tối đa 10 MB). Hệ thống kiểm tra đuôi tệp, chữ ký đầu tệp và cấu trúc bên trong DOCX/XLSX (phải là gói Office thật, không mang macro), lưu từng phiên bản kèm mã SHA-256.
+- Thông tin kế toán theo Luật Kế toán 2015 (Điều 16) và Nghị định 123/2020 về hóa đơn: ngày chứng từ, đối tác và mã số thuế (kiểm tra 10 hoặc 13 số), ký hiệu và số hóa đơn (bắt buộc với hóa đơn), tiền trước thuế và thuế suất GTGT. Hệ thống tự tính tiền thuế, tổng thanh toán, **số tiền bằng chữ**; **chặn hóa đơn nộp trùng** (cùng mã số thuế, ký hiệu, số); người nộp phải tick **cam kết** chứng từ trung thực và chưa thanh toán (lưu vào nhật ký). Hạn mức duyệt tính trên tổng thanh toán. Xuất Excel/CSV có đủ các cột này.
 - Duyệt hai cấp theo vai trò và hạn mức: trưởng bộ phận duyệt cấp 1, chứng từ từ `LEVEL2_THRESHOLD` (mặc định 20.000.000 đồng) trở lên cần kế toán trưởng duyệt cấp 2. Không ai tự duyệt chứng từ của mình; từ chối phải có lý do. Hệ thống không nhận chứng từ mà không ai duyệt được (bộ phận chưa có trưởng bộ phận, hoặc kế toán trưởng tự nộp chứng từ cần duyệt cấp 2 khi không có kế toán trưởng khác) và báo rõ lý do.
 - **Rút lại** chứng từ đang chờ duyệt (chỉ người nộp). Người đang được giao duyệt nhận thông báo.
 - **Nộp lại** phiên bản tệp mới sau khi bị từ chối hoặc đã rút lại; quy trình duyệt bắt đầu lại.

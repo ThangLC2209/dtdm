@@ -166,10 +166,10 @@ def _event(event_type: str, doc: dict, user: dict, status: str, comment: str, no
     }
 
 
-def submit(doc: dict, user: dict, now: str) -> tuple[dict, dict]:
-    """Trả về (bản ghi nhật ký, sự kiện) cho một chứng từ vừa được tạo."""
+def submit(doc: dict, user: dict, now: str, note: str = "") -> tuple[dict, dict]:
+    """Trả về (bản ghi nhật ký, sự kiện) cho một chứng từ vừa được tạo. `note`: lời cam kết lưu vào nhật ký."""
     return (
-        _audit(doc, user, "submit", None, doc["status"], "", now),
+        _audit(doc, user, "submit", None, doc["status"], note, now),
         _event("document.submitted", doc, user, doc["status"], "", now),
     )
 

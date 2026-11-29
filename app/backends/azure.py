@@ -6,10 +6,10 @@ giống hệt backend local/GCP, nên routes, workflow và worker không phải 
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import quote
 
-from sqlalchemy import (BigInteger, Boolean, CheckConstraint, Column, DateTime, ForeignKey, Index,
+from sqlalchemy import (BigInteger, Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Index,
                         Integer, MetaData, String, Table, Unicode, create_engine, event, func, inspect,
                         select, text, update)
 from sqlalchemy.dialects import mssql, mysql
@@ -69,6 +69,15 @@ documents = Table(
     Column("status", String(20), nullable=False),
     Column("created_at", Timestamp, nullable=False),
     Column("updated_at", Timestamp, nullable=False),
+    # Thông tin kế toán (app/accounting.py). Cho phép NULL: chứng từ tạo trước khi có các cột này
+    Column("doc_date", Date().with_variant(mssql.DATE(), "mssql")),  # mặc định SQL Server sinh DATETIME
+    Column("partner_name", Unicode(200)),
+    Column("partner_tax_code", String(14)),
+    Column("invoice_symbol", String(10)),
+    Column("invoice_number", String(8)),
+    Column("amount_before_tax", BigInteger),
+    Column("vat_rate", Integer),
+    Column("vat_amount", BigInteger),
     CheckConstraint(_in("type", wf.DOC_TYPES), name="ck_documents_type"),
     CheckConstraint(_in("status", wf.STATUS_LABELS), name="ck_documents_status"),
     CheckConstraint("amount >= 0", name="ck_documents_amount"),
@@ -76,7 +85,13 @@ documents = Table(
     Index("ix_documents_department", "department"),
     Index("ix_documents_submitter", "submitter_email"),
     Index("ix_documents_created_at", "created_at"),
+    Index("ix_documents_invoice", "partner_tax_code", "invoice_number"),  # tra hóa đơn trùng
 )
+
+# Các cột thêm sau khi bảng documents đã có dữ liệu; upgrade_document_columns bổ sung khi khởi động
+ACCOUNTING_COLUMNS = ("doc_date", "partner_name", "partner_tax_code", "invoice_symbol", "invoice_number",
+                      "amount_before_tax", "vat_rate", "vat_amount")
+documents_invoice_index = next(index for index in documents.indexes if index.name == "ix_documents_invoice")
 
 document_versions = Table(
     "document_versions", metadata,
@@ -274,6 +289,23 @@ def upgrade_notification_doc_id(conn) -> bool:
     return True
 
 
+def upgrade_document_columns(conn) -> list[str]:
+    """Thêm các cột kế toán còn thiếu vào bảng documents đã có. Trả về tên cột đã thêm.
+
+    `create_all` chỉ tạo bảng mới, không thêm cột vào bảng cũ, nên database đang chạy (Azure SQL,
+    MySQL, tệp SQLite) cần bước này. Cột mới cho phép NULL nên dữ liệu cũ giữ nguyên; chạy lại không đổi gì.
+    """
+    existing = {column["name"] for column in inspect(conn).get_columns("documents")}
+    added = []
+    for name in ACCOUNTING_COLUMNS:
+        if name not in existing:
+            column_type = documents.c[name].type.compile(dialect=conn.dialect)
+            conn.execute(text(f"ALTER TABLE documents ADD {name} {column_type} NULL"))
+            added.append(name)
+    documents_invoice_index.create(conn, checkfirst=True)
+    return added
+
+
 def has_legacy_schema(engine) -> bool:
     """Bảng `documents` có cột `payload` nghĩa là đang dùng lược đồ JSON cũ."""
     inspector = inspect(engine)
@@ -301,6 +333,7 @@ class AzureSQLRepo:
         with self.engine.begin() as conn:
             upgrade_check_constraints(conn)
             upgrade_notification_doc_id(conn)
+            upgrade_document_columns(conn)
             for name in wf.DEPARTMENTS:
                 self._ensure_department(conn, name)
 
@@ -337,6 +370,13 @@ class AzureSQLRepo:
             "approved_by": user.get("approved_by"),
             "approved_at": _to_dt(user.get("approved_at")),
         }
+
+    @staticmethod
+    def _accounting_values(doc: dict) -> dict:
+        values = {name: doc.get(name) for name in ACCOUNTING_COLUMNS}
+        if values["doc_date"]:
+            values["doc_date"] = date.fromisoformat(values["doc_date"])
+        return values
 
     @staticmethod
     def _insert_version(conn, doc_id: str, version: dict) -> None:
@@ -390,13 +430,24 @@ class AzureSQLRepo:
                 "level": a.level, "decision": a.decision, "by": a.by_email, "by_name": a.by_name,
                 "at": _from_dt(a.at), "comment": a.comment,
             })
-        return [{
-            "id": row.id, "code": row.code, "title": row.title, "type": row.type,
-            "amount": row.amount, "description": row.description, "department": row.department,
-            "submitter": row.submitter_email, "submitter_name": row.submitter_name,
-            "status": row.status, "versions": versions[row.id], "approvals": decisions[row.id],
-            "created_at": _from_dt(row.created_at), "updated_at": _from_dt(row.updated_at),
-        } for row in rows]
+        result = []
+        for row in rows:
+            doc = {
+                "id": row.id, "code": row.code, "title": row.title, "type": row.type,
+                "amount": row.amount, "description": row.description, "department": row.department,
+                "submitter": row.submitter_email, "submitter_name": row.submitter_name,
+                "status": row.status, "versions": versions[row.id], "approvals": decisions[row.id],
+                "created_at": _from_dt(row.created_at), "updated_at": _from_dt(row.updated_at),
+            }
+            # Như backend JSON: chỉ có trường kế toán khi đã được ghi (chứng từ cũ không có)
+            for name in ACCOUNTING_COLUMNS:
+                value = getattr(row, name)
+                if isinstance(value, datetime):  # driver trả DATETIME cho cột ngày: chỉ giữ phần ngày
+                    value = value.date()
+                if value is not None:
+                    doc[name] = value.isoformat() if isinstance(value, date) else value
+            result.append(doc)
+        return result
 
     # ---- người dùng ----
     def get_user(self, email: str) -> dict | None:
@@ -437,7 +488,8 @@ class AzureSQLRepo:
                 id=doc["id"], code=doc["code"], title=doc["title"], type=doc["type"],
                 amount=doc["amount"], description=doc.get("description") or "",
                 department=doc["department"], submitter_email=doc["submitter"], status=doc["status"],
-                created_at=_to_dt(doc["created_at"]), updated_at=_to_dt(doc["updated_at"])))
+                created_at=_to_dt(doc["created_at"]), updated_at=_to_dt(doc["updated_at"]),
+                **self._accounting_values(doc)))
             for version in doc.get("versions", []):
                 self._insert_version(conn, doc["id"], version)
             for approval in doc.get("approvals", []):

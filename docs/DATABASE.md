@@ -39,13 +39,21 @@ erDiagram
         varchar code UK "CT-năm-số"
         nvarchar title
         varchar type
-        bigint amount "đồng"
+        bigint amount "tổng thanh toán, đồng"
         nvarchar description
         nvarchar department FK
         nvarchar submitter_email FK
         varchar status
         datetime2 created_at
         datetime2 updated_at
+        date doc_date "ngày chứng từ"
+        nvarchar partner_name
+        varchar partner_tax_code "MST"
+        varchar invoice_symbol
+        varchar invoice_number
+        bigint amount_before_tax
+        int vat_rate "NULL: không áp dụng"
+        bigint vat_amount
     }
     document_versions {
         varchar doc_id PK,FK
@@ -109,6 +117,8 @@ erDiagram
 - **Hành động `preview`** trong `audit_log` ghi lượt xem trước tệp: `from_status` và `to_status` đều bằng trạng thái hiện tại (chứng từ không đổi), `comment` là "Phiên bản N: tên tệp". Ghi bằng `add_audit`, không qua `transition`, nên không khóa dòng chứng từ.
 - **Hành động `download`** ghi mỗi lượt tải tệp xuống (cùng dạng với `preview`, nhưng không gộp lượt trùng vì tải xuống là thao tác chủ ý). Trang Nhật ký lọc theo loại thao tác ngay trong truy vấn (`list_audit(actions=...)`), nên lượt xem và tải không đẩy thao tác xử lý ra khỏi 200 dòng gần nhất.
 - **Nâng cấp tự động:** `notifications.doc_id` cho phép để trống (thông báo "nhân viên mới đăng ký" gửi admin không có chứng từ). Khi khởi động, `upgrade_notification_doc_id` nới cột NOT NULL cũ trên SQL Server/MySQL, chạy lại không đổi gì; không cần chạy migration thủ công.
+- **Thông tin kế toán trên chứng từ** (theo Luật Kế toán 2015 Điều 16 và Nghị định 123/2020 về hóa đơn): `doc_date`, `partner_name`, `partner_tax_code`, `invoice_symbol`, `invoice_number`, `amount_before_tax`, `vat_rate`, `vat_amount`. Kiểm tra đầu vào nằm ở `app/accounting.py`. `amount` vẫn là tổng thanh toán (trước thuế + thuế) vì hạn mức duyệt cấp 2 tính trên số này; số tiền bằng chữ sinh khi hiển thị, không lưu. Các cột cho phép NULL nên chứng từ tạo trước đó vẫn đọc được; repository chỉ trả về khóa có giá trị, giống backend JSON. Khi khởi động, `upgrade_document_columns` thêm các cột còn thiếu (`ALTER TABLE ... ADD ... NULL`) trên Azure SQL, MySQL và SQLite, chạy lại không đổi gì.
+- **Chống trùng hóa đơn:** chỉ mục `ix_documents_invoice (partner_tax_code, invoice_number)`. Ứng dụng từ chối nộp hóa đơn trùng mã số thuế, ký hiệu và số với một chứng từ chưa hủy. Không dùng ràng buộc UNIQUE vì chứng từ đã hủy được phép nộp lại cùng hóa đơn; hai yêu cầu đồng thời cùng một hóa đơn vẫn có thể lọt qua (rất hiếm, kế toán phát hiện khi đối chiếu).
 - **Chỉ mục** cho các cột hay lọc: `documents(status)`, `documents(department)`, `documents(submitter_email)`, `documents(created_at)`, `audit_log(doc_id, at)`, `notifications(recipient, at)`.
 - **Kiểu dữ liệu:** chuỗi tiếng Việt dùng `NVARCHAR` để không mất dấu. Thời gian lưu `DATETIME2(3)` theo UTC. Ứng dụng vẫn nhận và trả về chuỗi ISO như `2026-11-16T03:00:00.000Z`.
 - **`password_resets`** lưu liên kết đặt lại mật khẩu dưới dạng băm SHA-256: lộ bảng này cũng không dùng được liên kết. Mỗi tài khoản chỉ có một dòng còn hiệu lực (yêu cầu mới xóa dòng cũ). Dùng token là một câu `UPDATE ... WHERE used_at IS NULL AND expires_at > now` nên hai yêu cầu cùng lúc chỉ một yêu cầu thành công. Bảng được `create_all` tự tạo khi khởi động, database đã triển khai không cần sửa tay.

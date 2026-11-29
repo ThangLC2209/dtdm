@@ -15,7 +15,7 @@ from flask import (Blueprint, Response, abort, current_app, flash, g, redirect, 
                    request, send_file, session, url_for)
 from werkzeug.utils import secure_filename
 
-from . import auth, preview as previews, reports, scan, worker
+from . import accounting, auth, preview as previews, reports, scan, worker
 from . import workflow as wf
 from .config import MIN_BOOTSTRAP_CODE_LENGTH
 from .csvexport import build_csv
@@ -683,10 +683,17 @@ def list_documents():
 def document_table() -> tuple[list[str], list[list]]:
     """Bảng xuất của danh sách đang lọc (không phân trang), dùng chung cho Excel và CSV."""
     docs, _ = filtered_documents()
-    headers = ["Số chứng từ", "Tiêu đề", "Loại", "Số tiền (đồng)", "Bộ phận", "Người nộp",
+    headers = ["Số chứng từ", "Tiêu đề", "Loại", "Ngày chứng từ", "Đối tác", "Mã số thuế",
+               "Ký hiệu hóa đơn", "Số hóa đơn", "Tiền trước thuế (đồng)", "Thuế suất GTGT",
+               "Tiền thuế (đồng)", "Tổng thanh toán (đồng)", "Bộ phận", "Người nộp",
                "Email người nộp", "Trạng thái", "Ngày nộp", "Cập nhật", "Diễn giải"]
     to_text = current_app.jinja_env.filters["vntime"]
-    rows = [[d["code"], d["title"], wf.DOC_TYPES[d["type"]], d["amount"], d["department"],
+    # Chứng từ cũ chưa có thông tin thuế: tiền trước thuế bằng tổng tiền, tiền thuế bằng 0
+    rows = [[d["code"], d["title"], wf.DOC_TYPES[d["type"]], d.get("doc_date", ""), d.get("partner_name", ""),
+             d.get("partner_tax_code", ""), d.get("invoice_symbol", ""), d.get("invoice_number", ""),
+             d.get("amount_before_tax", d["amount"]),
+             f"{d['vat_rate']}%" if d.get("vat_rate") is not None else "",
+             d.get("vat_amount", 0), d["amount"], d["department"],
              d["submitter_name"], d["submitter"], wf.STATUS_LABELS[d["status"]],
              to_text(d["created_at"]), to_text(d["updated_at"]), d.get("description", "")]
             for d in docs]
@@ -704,7 +711,7 @@ def export_documents():
     """Xuất đúng danh sách đang lọc (không phân trang) ra Excel."""
     headers, rows = document_table()
     data = build_xlsx(headers, rows, sheet_name="Chứng từ",
-                      widths=[16, 40, 20, 16, 22, 24, 30, 26, 17, 17, 40])
+                      widths=[16, 40, 20, 14, 32, 17, 14, 12, 18, 12, 16, 18, 22, 24, 30, 26, 17, 17, 40])
     log("INFO", "Xuất danh sách chứng từ ra Excel", count=len(rows), actor=g.user["email"])
     stamp = utcnow().astimezone(VN_TZ).strftime("%Y%m%d-%H%M")
     return send_file(io.BytesIO(data), as_attachment=True, download_name=f"chung-tu-{stamp}.xlsx",
@@ -724,7 +731,14 @@ def export_documents_csv():
 @bp.get("/documents/new")
 @auth.login_required
 def new_document():
-    return render_template("new.html", form={})
+    return render_new_form({})
+
+
+def render_new_form(form):
+    """Biểu mẫu nộp chứng từ; ngày chứng từ không được sau hôm nay (giờ Việt Nam)."""
+    return render_template("new.html", form=form, VAT_RATES=accounting.VAT_RATES,
+                           today=utcnow().astimezone(VN_TZ).date().isoformat(),
+                           attestation=accounting.ATTESTATION)
 
 
 @bp.post("/documents")
@@ -738,17 +752,25 @@ def create_document():
             raise ValueError("Tiêu đề cần từ 3 đến 150 ký tự.")
         if form.get("type") not in wf.DOC_TYPES:
             raise ValueError("Hãy chọn loại chứng từ.")
-        amount = parse_amount(form.get("amount", ""))
+        # Ô "amount" là số tiền trước thuế; tổng thanh toán = trước thuế + tiền thuế GTGT
+        fields = accounting.parse_fields(form, form["type"], parse_amount(form.get("amount", "")),
+                                         utcnow().astimezone(VN_TZ).date())
         description = form.get("description", "").strip()[:1000]
+        if form.get("attest") != "1":
+            raise ValueError("Hãy xác nhận cam kết chứng từ trung thực và chưa được thanh toán.")
+        duplicate = accounting.find_duplicate_invoice(svc().repo.list_documents(), fields)
+        if duplicate:
+            raise ValueError(f"Hóa đơn {fields['invoice_symbol']} số {fields['invoice_number']} của mã số thuế "
+                             f"{fields['partner_tax_code']} đã được nộp ở chứng từ {duplicate['code']}.")
         # Kiểm tra trước khi lưu tệp: không nhận chứng từ mà không ai duyệt được
-        problem = wf.missing_approver(g.user, amount, svc().repo.list_users(),
+        problem = wf.missing_approver(g.user, fields["amount"], svc().repo.list_users(),
                                       current_app.config["LEVEL2_THRESHOLD"])
         if problem:
             raise ValueError(problem)
         file_meta = read_upload(doc_id)
     except ValueError as exc:
         flash(str(exc), "error")
-        return render_template("new.html", form=form), 400
+        return render_new_form(form), 400
 
     now = now_iso()
     doc = {
@@ -756,8 +778,9 @@ def create_document():
         "code": svc().repo.next_code(),
         "title": title,
         "type": form["type"],
-        "amount": amount,
         "description": description,
+        # amount (tổng thanh toán) và thông tin kế toán; bỏ trường trống để giống chứng từ cũ
+        **{key: value for key, value in fields.items() if value is not None},
         "department": g.user["department"],
         "submitter": g.user["email"],
         "submitter_name": g.user["name"],
@@ -768,7 +791,7 @@ def create_document():
         "created_at": now,
         "updated_at": now,
     }
-    audit, event = wf.submit(doc, g.user, now)
+    audit, event = wf.submit(doc, g.user, now, accounting.ATTESTATION)
     svc().repo.create_document(doc, audit)
     publish(event)
     log("INFO", "Đã tiếp nhận chứng từ", doc_id=doc_id, code=doc["code"], actor=g.user["email"])

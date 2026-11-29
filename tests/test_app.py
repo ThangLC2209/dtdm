@@ -1,6 +1,7 @@
 """Kiểm thử đầu-cuối qua HTTP với backend local (không cần Google Cloud)."""
 import base64
 import io
+import itertools
 import json
 import re
 from datetime import timedelta
@@ -16,6 +17,7 @@ PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
 AN, BINH = "an.nguyen@example.com", "binh.tran@example.com"
 CUONG, DUNG = "cuong.le@example.com", "dung.pham@example.com"
 HOA, ADMIN = "hoa.vu@example.com", "admin@example.com"
+INVOICE_NUMBERS = itertools.count(1)
 
 
 @pytest.fixture(params=["local", "sql"])
@@ -78,10 +80,14 @@ class Browser:
                                 follow_redirects=follow)
 
     def submit(self, amount="5.000.000", title="Hóa đơn thuê văn phòng", content=PDF,
-               filename="hoa-don.pdf"):
+               filename="hoa-don.pdf", **fields):
+        # Đủ trường bắt buộc theo luật; mỗi lần nộp một số hóa đơn mới để không bị chặn vì trùng
         return self.post("/documents", {"title": title, "type": "invoice", "amount": amount,
-                                        "description": "Tháng 11",
-                                        "file": (io.BytesIO(content), filename)})
+                                        "description": "Tháng 11", "doc_date": "2026-01-15",
+                                        "partner_name": "Công ty TNHH Sao Mai", "partner_tax_code": "0101234567",
+                                        "invoice_symbol": "1C26TAA", "invoice_number": str(next(INVOICE_NUMBERS)),
+                                        "vat_rate": "", "attest": "1",
+                                        "file": (io.BytesIO(content), filename), **fields})
 
 
 def doc_id_of(response):
@@ -1235,6 +1241,43 @@ def test_demo_mode_admin_sees_pending_registration_and_approves(app):
     user = app.extensions["svc"].repo.get_user("moi@congty.vn")
     assert user["status"] == "active" and user["department"] == "Kỹ thuật"
     assert guest.post("/login", {"email": "moi@congty.vn", "password": "Matkhau123"}).status_code == 302
+
+
+def test_accounting_fields_are_stored_shown_and_vat_counts_toward_threshold(app, repo):
+    an = Browser(app, AN)
+    response = an.submit(amount="19.000.000", vat_rate="10", invoice_number="777", partner_tax_code="0101234567-001")
+    doc = repo.get_document(doc_id_of(response))
+    assert doc["amount_before_tax"] == 19_000_000 and doc["vat_amount"] == 1_900_000
+    assert doc["amount"] == 20_900_000  # tổng thanh toán quyết định hạn mức duyệt cấp 2
+    assert doc["doc_date"] == "2026-01-15" and doc["partner_tax_code"] == "0101234567-001"
+    assert repo.list_audit(doc["id"])[0]["comment"].startswith("Người nộp cam kết")
+    page = an.get(f"/documents/{doc['id']}").get_data(as_text=True)
+    assert "Tổng thanh toán" in page and "Hai mươi triệu chín trăm nghìn đồng" in page
+    assert "15/01/2026" in page and "MST 0101234567-001" in page and "1C26TAA" in page
+    Browser(app, CUONG).post(f"/documents/{doc['id']}/decision", {"action": "approve"})
+    assert repo.get_document(doc["id"])["status"] == wf.PENDING_L2  # 19 triệu + VAT vượt ngưỡng 20 triệu
+
+
+def test_same_invoice_cannot_be_submitted_twice(app, repo):
+    assert Browser(app, AN).submit(invoice_number="555").status_code == 302
+    before = len(repo.list_documents())
+    again = Browser(app, BINH).submit(invoice_number="555")  # người khác, bộ phận khác vẫn bị chặn
+    assert again.status_code == 400
+    assert "đã được nộp ở chứng từ CT-" in again.get_data(as_text=True)
+    assert len(repo.list_documents()) == before
+    assert Browser(app, BINH).submit(invoice_number="555", partner_tax_code="0309999999").status_code == 302
+
+
+@pytest.mark.parametrize("fields, message", [
+    ({"attest": ""}, "xác nhận cam kết"),
+    ({"doc_date": ""}, "Ngày chứng từ"),
+    ({"partner_tax_code": "123"}, "Mã số thuế"),
+    ({"invoice_number": ""}, "Số hóa đơn"),
+])
+def test_submission_without_required_accounting_info_is_refused(app, repo, fields, message):
+    response = Browser(app, AN).submit(**fields)
+    assert response.status_code == 400 and message in response.get_data(as_text=True)
+    assert repo.list_documents() == []
 
 
 def test_submission_is_refused_when_no_one_could_approve_it(app, repo):

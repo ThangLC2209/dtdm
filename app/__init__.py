@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from flask import Flask
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+from .accounting import amount_in_words
 from .config import load_config, validate_config
 from .routes import bp
 from .services import build_services
@@ -48,6 +49,7 @@ def create_app(overrides: dict | None = None) -> Flask:
         "forgot_email": Throttle(limit=3, window_seconds=60 * 60),
     }
     app.extensions["svc"] = build_services(app.config)
-    app.jinja_env.filters.update(money=format_money, vntime=format_time, filesize=format_size)
+    app.jinja_env.filters.update(money=format_money, vntime=format_time, filesize=format_size,
+                                 money_words=amount_in_words)
     app.register_blueprint(bp)
     return app

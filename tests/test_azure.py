@@ -21,8 +21,8 @@ def repo(tmp_path):
     return azure.AzureSQLRepo(f"sqlite:///{tmp_path / 'chungtu.db'}")
 
 
-def make_doc(repo, doc_id="d1", amount=5_000_000):
-    """Tạo chứng từ hợp lệ qua đúng hàm nghiệp vụ, trả về dict đã lưu."""
+def make_doc(repo, doc_id="d1", amount=5_000_000, extra=None):
+    """Tạo chứng từ hợp lệ qua đúng hàm nghiệp vụ, trả về dict đã lưu. `extra`: trường bổ sung."""
     for user in (AN, SEP):
         repo.upsert_user(user)
     doc = {"id": doc_id, "code": repo.next_code(), "title": "Hóa đơn điện", "type": "invoice",
@@ -31,7 +31,7 @@ def make_doc(repo, doc_id="d1", amount=5_000_000):
            "versions": [{"object_name": f"documents/{doc_id}/a/hoa-don.pdf", "filename": "hóa đơn.pdf",
                          "content_type": "application/pdf", "size": 10, "sha256": "a" * 64,
                          "version": 1, "uploaded_at": T0, "uploaded_by": AN["email"]}],
-           "approvals": [], "created_at": T0, "updated_at": T0}
+           "approvals": [], "created_at": T0, "updated_at": T0, **(extra or {})}
     audit, _ = wf.submit(doc, AN, T0)
     repo.create_document(doc, audit)
     return doc
@@ -42,6 +42,35 @@ def test_sql_repo_round_trips_document_exactly(repo):
     assert repo.get_document("d1") == doc  # cùng dạng dict như backend local
     assert repo.list_documents(submitter=AN["email"]) == [doc]
     assert repo.list_documents(department="Kinh doanh") == []
+
+
+ACCOUNTING = {"doc_date": "2026-11-28", "partner_name": "Công ty TNHH Sao Mai", "partner_tax_code": "0101234567-001",
+              "invoice_symbol": "1C26TAA", "invoice_number": "123", "amount_before_tax": 5_000_000,
+              "vat_rate": 10, "vat_amount": 500_000}
+
+
+def test_sql_repo_round_trips_accounting_fields(repo):
+    doc = make_doc(repo, "d2", extra=ACCOUNTING)
+    assert repo.get_document("d2") == doc  # ngày chứng từ đọc lại đúng dạng chuỗi ISO như JSON
+    old = make_doc(repo, "d3")
+    assert repo.get_document("d3") == old and "partner_name" not in repo.get_document("d3")
+
+
+def test_existing_database_gets_accounting_columns_without_losing_data(tmp_path):
+    """Database Azure SQL/MySQL đang chạy tạo từ lược đồ cũ: khởi động phải tự thêm cột kế toán."""
+    url = f"sqlite:///{tmp_path / 'old.db'}"
+    old = azure.AzureSQLRepo(url)
+    doc = make_doc(old)
+    with old.engine.begin() as conn:  # đưa bảng về lược đồ trước khi có cột kế toán
+        conn.execute(azure.text("DROP INDEX ix_documents_invoice"))
+        for name in azure.ACCOUNTING_COLUMNS:
+            conn.execute(azure.text(f"ALTER TABLE documents DROP COLUMN {name}"))
+    upgraded = azure.AzureSQLRepo(url)
+    assert upgraded.get_document("d1") == doc  # dữ liệu cũ còn nguyên
+    columns = {c["name"] for c in azure.inspect(upgraded.engine).get_columns("documents")}
+    assert set(azure.ACCOUNTING_COLUMNS) <= columns
+    with upgraded.engine.begin() as conn:
+        assert azure.upgrade_document_columns(conn) == []  # chạy lại không đổi gì
 
 
 def test_sql_repo_keeps_vietnamese_and_marks_notifications_read(repo):

@@ -3,6 +3,7 @@
 {% block content %}
 <div class="page-head"><h1>Nộp chứng từ</h1></div>
 <section class="card narrow">
+  {# Các trường theo Luật Kế toán 2015 (Điều 16) và Nghị định 123/2020 về hóa đơn, kiểm tra lại ở app/accounting.py #}
   <form class="form" method="post" action="{{ url_for('main.create_document') }}" enctype="multipart/form-data">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label>Tiêu đề
@@ -17,18 +18,67 @@
           {% endfor %}
         </select>
       </label>
-      <label>Số tiền (đồng)
-        <input type="text" name="amount" value="{{ form.get('amount', '') }}" required inputmode="numeric" placeholder="15.000.000">
+      <label>Ngày chứng từ
+        <input type="date" name="doc_date" value="{{ form.get('doc_date', '') }}" max="{{ today }}" required>
+        <small class="muted">Ngày ghi trên hóa đơn hoặc chứng từ gốc</small>
       </label>
     </div>
+
+    <fieldset class="form-group">
+      <legend>Đối tác</legend>
+      <div class="row">
+        <label>Tên đối tác
+          <input type="text" name="partner_name" value="{{ form.get('partner_name', '') }}" maxlength="200" placeholder="Người bán, người nhận tiền hoặc bên ký hợp đồng">
+        </label>
+        <label>Mã số thuế
+          <input type="text" name="partner_tax_code" value="{{ form.get('partner_tax_code', '') }}" maxlength="14" inputmode="numeric" placeholder="0101234567 hoặc 0101234567-001">
+        </label>
+      </div>
+      <small class="muted">Bắt buộc tên đối tác (trừ loại "Khác"). Hóa đơn bắt buộc có mã số thuế người bán.</small>
+    </fieldset>
+
+    <fieldset class="form-group">
+      <legend>Hóa đơn <span class="muted">(chỉ với loại Hóa đơn)</span></legend>
+      <div class="row">
+        <label>Ký hiệu hóa đơn
+          <input type="text" name="invoice_symbol" value="{{ form.get('invoice_symbol', '') }}" maxlength="10" placeholder="1C26TAA">
+        </label>
+        <label>Số hóa đơn
+          <input type="text" name="invoice_number" value="{{ form.get('invoice_number', '') }}" maxlength="8" inputmode="numeric" placeholder="123">
+        </label>
+      </div>
+      <small class="muted">Một hóa đơn chỉ được nộp một lần: hệ thống chặn hóa đơn trùng mã số thuế, ký hiệu và số.</small>
+    </fieldset>
+
+    <fieldset class="form-group">
+      <legend>Số tiền</legend>
+      <div class="row">
+        <label>Tiền trước thuế (đồng)
+          <input type="text" name="amount" value="{{ form.get('amount', '') }}" required inputmode="numeric" placeholder="15.000.000">
+        </label>
+        <label>Thuế suất GTGT
+          <select name="vat_rate">
+            {% for key, label in VAT_RATES.items() %}
+            <option value="{{ key }}" {% if form.get('vat_rate', '') == key %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+      <small class="muted">Hệ thống tự tính tiền thuế, tổng thanh toán và số tiền bằng chữ.</small>
+    </fieldset>
+
     <label>Diễn giải
-      <textarea name="description" rows="3" maxlength="1000" placeholder="Nội dung, nhà cung cấp, kỳ thanh toán">{{ form.get('description', '') }}</textarea>
+      <textarea name="description" rows="3" maxlength="1000" placeholder="Nội dung, kỳ thanh toán">{{ form.get('description', '') }}</textarea>
     </label>
     <label>Tệp chứng từ
       <input type="file" name="file" required accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx">
       <small class="muted">PDF, PNG, JPG, DOCX hoặc XLSX, tối đa 10 MB.</small>
     </label>
-    <p class="hint">Bộ phận: <strong>{{ user.department }}</strong>. Chứng từ từ {{ threshold|money }} trở lên cần kế toán trưởng duyệt sau trưởng bộ phận.</p>
+    <label class="check">
+      <input type="checkbox" name="attest" value="1" required {% if form.get('attest') == '1' %}checked{% endif %}>
+      <span>{{ attestation }}</span>
+    </label>
+    <p class="hint">Bộ phận: <strong>{{ user.department }}</strong>. Chứng từ có tổng thanh toán từ {{ threshold|money }} trở lên cần kế toán trưởng duyệt sau trưởng bộ phận.</p>
     <div class="actions">
       <a class="btn btn-ghost" href="{{ url_for('main.dashboard') }}">Hủy</a>
       <button class="btn btn-primary" type="submit">Nộp chứng từ</button>
