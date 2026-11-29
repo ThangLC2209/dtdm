@@ -1121,3 +1121,23 @@ def test_demo_mode_admin_sees_pending_registration_and_approves(app):
     user = app.extensions["svc"].repo.get_user("moi@congty.vn")
     assert user["status"] == "active" and user["department"] == "Kỹ thuật"
     assert guest.post("/login", {"email": "moi@congty.vn", "password": "Matkhau123"}).status_code == 302
+
+
+def test_registration_adds_bell_notification_for_admins_without_document(pw_app):
+    assert register(Browser(pw_app), BOSS).status_code == 302
+    assert register(Browser(pw_app), "moi@congty.vn").status_code == 302   # không cần bật email
+    repo = pw_app.extensions["svc"].repo
+    (note,) = repo.list_notifications(BOSS)
+    assert note["doc_id"] is None and "moi@congty.vn" in note["message"] and not note["read"]
+    admin = Browser(pw_app)
+    admin.post("/login", {"email": BOSS, "password": "matkhau-123"})
+    page = admin.client.get("/notifications").get_data(as_text=True)
+    assert "moi@congty.vn" in page and 'href="/admin/users"' in page
+    assert repo.list_notifications(BOSS)[0]["read"]
+
+
+def test_bell_notification_without_document_works_on_both_backends(app):
+    Browser(app).post("/register", {"email": "moi@congty.vn", "name": "Người Mới", "password": "Matkhau123",
+                                    "confirm": "Matkhau123"})
+    (note,) = app.extensions["svc"].repo.list_notifications("admin@example.com")
+    assert note["doc_id"] is None and note["code"] == "" and "moi@congty.vn" in note["message"]

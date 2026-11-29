@@ -7,7 +7,7 @@
   <ul class="notes">
     {% for n in items %}
     <li class="{% if not n.read %}unread{% endif %}">
-      <a href="{{ url_for('main.document_detail', doc_id=n.doc_id) }}">{{ n.message }}</a>
+      <a href="{{ url_for('main.document_detail', doc_id=n.doc_id) if n.doc_id else url_for('main.users') }}">{{ n.message }}</a>
       <small class="muted">{{ n.at|vntime }}</small>
     </li>
     {% endfor %}

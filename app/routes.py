@@ -425,19 +425,25 @@ def register():
 
 
 def notify_admins_of_registration(form: dict) -> None:
-    """Email cho các quản trị viên đang hoạt động biết có người chờ duyệt; lỗi chỉ ghi log."""
-    mailer = svc().mailer
-    if mailer is None:
-        return
+    """Ghi thông báo trong chuông và (nếu bật email) gửi email cho các quản trị viên đang hoạt động.
+
+    Thông báo không gắn chứng từ (doc_id trống). Lỗi gửi email chỉ ghi log.
+    """
+    repo, mailer = svc().repo, svc().mailer
     link = (current_app.config["PUBLIC_BASE_URL"] or request.url_root.rstrip("/")) + url_for("main.users")
-    body = (f"{form['name']} ({form['email']}) vừa đăng ký tài khoản và đang chờ bạn duyệt.\n"
-            f"Hãy duyệt và phân bộ phận, vai trò tại: {link}\n\nĐây là email tự động từ hệ thống Chứng từ số.")
-    for admin in svc().repo.list_users():
-        if admin["role"] == "admin" and admin.get("status", auth.ACTIVE) == auth.ACTIVE:
-            try:
-                mailer.send(admin["email"], "[Chứng từ số] Có nhân viên mới đăng ký chờ duyệt", body)
-            except Exception as exc:
-                log("ERROR", "Không gửi được email báo đăng ký mới", to=admin["email"], error=str(exc))
+    message = f"{form['name']} ({form['email']}) vừa đăng ký và đang chờ bạn duyệt, phân bộ phận."
+    body = f"{message}\nHãy duyệt và phân bộ phận, vai trò tại: {link}\n\nĐây là email tự động từ hệ thống Chứng từ số."
+    for admin in repo.list_users():
+        if admin["role"] != "admin" or admin.get("status", auth.ACTIVE) != auth.ACTIVE:
+            continue
+        repo.add_notification({"id": f"registration__{form['email']}__{admin['email']}", "to": admin["email"],
+                               "doc_id": None, "code": "", "message": message, "at": now_iso(), "read": False})
+        if mailer is None:
+            continue
+        try:
+            mailer.send(admin["email"], "[Chứng từ số] Có nhân viên mới đăng ký chờ duyệt", body)
+        except Exception as exc:
+            log("ERROR", "Không gửi được email báo đăng ký mới", to=admin["email"], error=str(exc))
 
 
 FORGOT_MESSAGE = ("Nếu email này có tài khoản đang hoạt động, chúng tôi đã gửi hướng dẫn đặt lại "

@@ -127,7 +127,7 @@ notifications = Table(
     "notifications", metadata,
     Column("id", Unicode(400), primary_key=True),
     Column("recipient", Unicode(320), ForeignKey("users.email"), nullable=False),
-    Column("doc_id", String(64), ForeignKey("documents.id"), nullable=False),
+    Column("doc_id", String(64), ForeignKey("documents.id"), nullable=True),  # trống: thông báo không gắn chứng từ
     Column("message", Unicode(1000), nullable=False),
     Column("at", Timestamp, nullable=False),
     Column("is_read", Boolean, nullable=False, default=False),
@@ -255,6 +255,24 @@ def upgrade_check_constraints(conn) -> list[str]:
     return changed
 
 
+def upgrade_notification_doc_id(conn) -> bool:
+    """SQL Server/MySQL: cho phép notifications.doc_id để trống (thông báo đăng ký mới không có chứng từ).
+
+    Bảng tạo từ lược đồ cũ có cột NOT NULL nên cần nới một lần; chạy lại không đổi gì. SQLite
+    (test) luôn tạo bảng mới nên bỏ qua.
+    """
+    if conn.dialect.name not in ("mssql", "mysql"):
+        return False
+    nullable = conn.execute(text("SELECT IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS "
+                                 "WHERE TABLE_NAME = 'notifications' AND COLUMN_NAME = 'doc_id'")).scalar_one_or_none()
+    if nullable != "NO":
+        return False
+    alter = ("ALTER TABLE notifications ALTER COLUMN doc_id VARCHAR(64) NULL" if conn.dialect.name == "mssql"
+             else "ALTER TABLE notifications MODIFY doc_id VARCHAR(64) NULL")
+    conn.execute(text(alter))
+    return True
+
+
 def has_legacy_schema(engine) -> bool:
     """Bảng `documents` có cột `payload` nghĩa là đang dùng lược đồ JSON cũ."""
     inspector = inspect(engine)
@@ -281,6 +299,7 @@ class AzureSQLRepo:
         metadata.create_all(self.engine)
         with self.engine.begin() as conn:
             upgrade_check_constraints(conn)
+            upgrade_notification_doc_id(conn)
             for name in wf.DEPARTMENTS:
                 self._ensure_department(conn, name)
 
@@ -498,13 +517,13 @@ class AzureSQLRepo:
 
     def list_notifications(self, email: str, limit: int = 50) -> list[dict]:
         query = (select(notifications, documents.c.code)
-                 .join(documents, documents.c.id == notifications.c.doc_id)
+                 .outerjoin(documents, documents.c.id == notifications.c.doc_id)
                  .where(notifications.c.recipient == email)
                  .order_by(notifications.c.at.desc()).limit(limit))
         with self.engine.connect() as conn:
             rows = conn.execute(query).all()
         return [{
-            "id": r.id, "to": r.recipient, "doc_id": r.doc_id, "code": r.code, "message": r.message,
+            "id": r.id, "to": r.recipient, "doc_id": r.doc_id, "code": r.code or "", "message": r.message,
             "at": _from_dt(r.at), "read": bool(r.is_read),
         } for r in rows]
 

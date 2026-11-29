@@ -82,7 +82,7 @@ erDiagram
     notifications {
         nvarchar id PK "id sự kiện + người nhận"
         nvarchar recipient FK
-        varchar doc_id FK
+        varchar doc_id FK "trống nếu thông báo không gắn chứng từ"
         nvarchar message
         datetime2 at
         bit is_read
@@ -107,6 +107,7 @@ erDiagram
 - **Ràng buộc CHECK** cho `role`, `status`, `type`, `decision`, `action`, `level`, `amount >= 0`, để dữ liệu sai bị chặn ngay ở tầng cơ sở dữ liệu. Ràng buộc `ck_documents_status` và `ck_audit_action` được sinh từ `STATUS_LABELS` và `ACTION_LABELS` trong `app/workflow.py`. Khi code thêm giá trị mới (ví dụ trạng thái `WITHDRAWN`, `CANCELLED` và hành động `withdraw`, `cancel`, `preview`), ứng dụng tự thay hai ràng buộc này lúc khởi động trên SQL Server (`upgrade_check_constraints` trong `app/backends/azure.py`), nên database đã triển khai không cần sửa tay.
 - **Không có ON DELETE CASCADE.** Ứng dụng không xóa chứng từ, và SQL Server không cho nhiều đường cascade tới cùng một bảng.
 - **Hành động `preview`** trong `audit_log` ghi lượt xem trước tệp: `from_status` và `to_status` đều bằng trạng thái hiện tại (chứng từ không đổi), `comment` là "Phiên bản N: tên tệp". Ghi bằng `add_audit`, không qua `transition`, nên không khóa dòng chứng từ.
+- **Nâng cấp tự động:** `notifications.doc_id` cho phép để trống (thông báo "nhân viên mới đăng ký" gửi admin không có chứng từ). Khi khởi động, `upgrade_notification_doc_id` nới cột NOT NULL cũ trên SQL Server/MySQL, chạy lại không đổi gì; không cần chạy migration thủ công.
 - **Chỉ mục** cho các cột hay lọc: `documents(status)`, `documents(department)`, `documents(submitter_email)`, `documents(created_at)`, `audit_log(doc_id, at)`, `notifications(recipient, at)`.
 - **Kiểu dữ liệu:** chuỗi tiếng Việt dùng `NVARCHAR` để không mất dấu. Thời gian lưu `DATETIME2(3)` theo UTC. Ứng dụng vẫn nhận và trả về chuỗi ISO như `2026-11-16T03:00:00.000Z`.
 - **`password_resets`** lưu liên kết đặt lại mật khẩu dưới dạng băm SHA-256: lộ bảng này cũng không dùng được liên kết. Mỗi tài khoản chỉ có một dòng còn hiệu lực (yêu cầu mới xóa dòng cũ). Dùng token là một câu `UPDATE ... WHERE used_at IS NULL AND expires_at > now` nên hai yêu cầu cùng lúc chỉ một yêu cầu thành công. Bảng được `create_all` tự tạo khi khởi động, database đã triển khai không cần sửa tay.
