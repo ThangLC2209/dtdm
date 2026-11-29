@@ -12,14 +12,14 @@
 - Duyệt hai cấp theo vai trò và hạn mức: trưởng bộ phận duyệt cấp 1, chứng từ từ `LEVEL2_THRESHOLD` (mặc định 20.000.000 đồng) trở lên cần kế toán trưởng duyệt cấp 2. Không ai tự duyệt chứng từ của mình; từ chối phải có lý do. Hệ thống không nhận chứng từ mà không ai duyệt được (bộ phận chưa có trưởng bộ phận, hoặc kế toán trưởng tự nộp chứng từ cần duyệt cấp 2 khi không có kế toán trưởng khác) và báo rõ lý do.
 - **Rút lại** chứng từ đang chờ duyệt (chỉ người nộp). Người đang được giao duyệt nhận thông báo.
 - **Nộp lại** phiên bản tệp mới sau khi bị từ chối hoặc đã rút lại; quy trình duyệt bắt đầu lại.
-- **Hủy** chứng từ bị từ chối hoặc đã rút lại khi không nộp lại nữa (chỉ người nộp, bắt buộc nêu lý do, không hoàn tác). Chứng từ **không bị xóa**: vẫn nằm trong danh sách, báo cáo và nhật ký để đối chiếu. Chứng từ đang chờ duyệt phải rút lại trước rồi mới hủy được; chứng từ đã duyệt không rút và không hủy được.
+- **Hủy** chứng từ bị từ chối hoặc đã rút lại khi không nộp lại nữa (chỉ người nộp, bắt buộc nêu lý do, không hoàn tác; trình duyệt hỏi xác nhận trước khi gửi). Chứng từ **không bị xóa**: vẫn nằm trong danh sách, báo cáo và nhật ký để đối chiếu. Chứng từ đang chờ duyệt phải rút lại trước rồi mới hủy được; chứng từ đã duyệt không rút và không hủy được.
 - **Xem trước tệp** ngay trong trang chi tiết, không cần tải về (người duyệt đọc rồi duyệt hoặc từ chối tại chỗ). Mỗi phiên bản có nút "Xem trước" riêng cạnh nút "Tải".
   - **PDF:** dựng bằng pdf.js (kèm trong `app/static/vendor/pdfjs`), cuộn liên tục, chuyển trang, nhập số trang, phóng to/thu nhỏ, xoay.
   - **PNG, JPG:** phóng to, thu nhỏ, xoay 90°.
   - **DOCX:** máy chủ chuyển sang HTML (văn bản, bảng, ảnh PNG/JPEG/GIF/BMP nhúng sẵn) rồi hiển thị trong khung `sandbox`; có phóng to/thu nhỏ. Giữ cấu trúc nội dung, không giữ nguyên bố cục từng trang như Word.
   - **XLSX:** mọi trang tính hiển thị dưới dạng tab (chuyển sheet không cần script), cuộn ngang và dọc, tối đa 500 dòng × 50 cột mỗi sheet và 20 sheet; giá trị lưu sẵn trong tệp, không tính lại công thức.
   - Có toàn màn hình, trạng thái đang tải, thông báo lỗi kèm nút "Thử lại" và "Tải xuống"; dùng được trên máy tính, máy tính bảng và điện thoại. Định dạng không hỗ trợ chỉ có nút tải xuống.
-  - Mỗi lượt xem trước được ghi vào nhật ký kiểm toán (hành động "Xem trước"; cùng người, cùng phiên bản trong 10 phút chỉ ghi một dòng) và không lẫn vào lịch sử xử lý của chứng từ.
+  - Mỗi lượt xem trước được ghi vào nhật ký kiểm toán (hành động "Xem trước"; cùng người, cùng phiên bản trong 10 phút chỉ ghi một dòng), mỗi lượt **tải xuống** cũng được ghi (hành động "Tải xuống", luôn ghi từng lượt). Hai loại này không lẫn vào lịch sử xử lý của chứng từ.
   - **Xem lại tệp trước khi nộp:** ở trang Nộp chứng từ, vừa chọn tệp PDF hoặc ảnh là hiện ngay khung xem (phóng to, xoay, chuyển trang, toàn màn hình) dựng trong trình duyệt; tệp chưa được gửi đi cho tới khi bấm Nộp. DOCX/XLSX chỉ xem được sau khi nộp vì cần máy chủ chuyển đổi.
   - **Quét virus (tùy chọn, Azure):** chạy script với `-MalwareScan` để bật Microsoft Defender for Storage. Ứng dụng chỉ cho xem trước hoặc tải tệp khi Defender báo "No threats found"; tệp đang quét, có mã độc, không quét được hoặc không hỏi được kết quả đều bị chặn. Chi tiết và chi phí ở `docs/DEPLOY.md`.
 
@@ -27,7 +27,7 @@
 - Danh sách: tìm theo số, tiêu đề, người nộp; lọc theo trạng thái, loại, khoảng ngày, khoảng số tiền; sắp xếp; phân trang; **xuất Excel hoặc CSV** đúng danh sách đang lọc.
 - Tổng quan: số chứng từ và tổng tiền theo trạng thái, biểu đồ 6 tháng gần nhất, danh sách chứng từ chờ duyệt quá hạn (`OVERDUE_DAYS`, mặc định 3 ngày).
 - **Báo cáo năm** theo bộ phận và theo tháng (số chứng từ, tổng tiền, tiền đã duyệt, số theo từng trạng thái), xuất Excel hoặc CSV. Dành cho quản trị viên và kế toán trưởng.
-- Thông báo trong ứng dụng và nhật ký kiểm toán cho mọi thao tác.
+- Thông báo trong ứng dụng và nhật ký kiểm toán cho mọi thao tác. Trang nhật ký (quản trị viên, kế toán trưởng) lọc được theo loại thao tác: tất cả, chỉ thao tác xử lý, hoặc một hành động cụ thể như "Tải xuống".
 - **Thông báo qua email** tới đúng người cần xử lý (cùng nội dung với thông báo trong ứng dụng, kèm liên kết mở chứng từ). Bật khi cấu hình dịch vụ gửi email; mỗi sự kiện chỉ gửi một email dù bị giao lại.
 
 **Người dùng và bảo mật**
@@ -67,6 +67,7 @@ app/
   throttle.py               Giới hạn số lần thử sai theo cửa sổ trượt (bộ nhớ, hoặc bảng throttle_hits dùng chung khi có SQL)
   mailer.py                 Gửi email: none | console (local) | acs (Azure Communication Services)
   preview.py                Kiểm tra gói DOCX/XLSX và chuyển sang HTML an toàn để xem trước (hàm thuần)
+  accounting.py             Thông tin kế toán: kiểm tra mã số thuế, tính thuế và tổng thanh toán, số tiền bằng chữ, khóa chống nộp trùng hóa đơn (hàm thuần)
   scan.py                   Đổi kết quả quét mã độc của Defender for Storage thành quyết định cho xem hoặc chặn tệp (hàm thuần)
   xlsx.py                   Sinh tệp Excel không cần thư viện ngoài
   csvexport.py              Sinh CSV UTF-8 có BOM cho Excel, vô hiệu hóa ô bắt đầu bằng = + - @ (CSV injection)
@@ -75,9 +76,9 @@ app/
     azure.py                Azure SQL (lược đồ chuẩn hóa), Blob Storage, Service Bus
     gcp.py                  Firestore, Cloud Storage, Pub/Sub (bản cũ, giữ để tham khảo)
   templates/, static/       Giao diện tiếng Việt. templates/_auth.html là khung chung của các trang xác thực;
-                            static/auth.js thêm nút Hiện/Ẩn mật khẩu; static/newdoc-preview.js xem lại tệp vừa chọn trước khi nộp; static/viewer.js là trình xem trước;
+                            static/auth.js thêm nút Hiện/Ẩn mật khẩu; static/confirm.js hỏi xác nhận trước khi gửi form có `data-confirm`; templates/_viewer.html là khung trình xem dùng chung; static/newdoc-preview.js xem lại tệp vừa chọn trước khi nộp; static/viewer.js là trình xem trước;
                             static/vendor/pdfjs là pdf.js. Không có script nội tuyến vì CSP chỉ cho script cùng nguồn
-tests/                      pytest: workflow, HTTP, backend Azure, báo cáo, giới hạn thử sai
+tests/                      pytest: workflow, HTTP, backend Azure, báo cáo, giới hạn thử sai, kế toán, quét mã độc, CSV, gắn tài khoản Entra theo oid
 scripts/                    seed_demo.py (chứng từ mẫu), seed_demo_accounts.py (tài khoản demo có mật khẩu giả), migrate_sql_schema.py (đổi lược đồ SQL cũ)
 deploy/azure-deploy.ps1     Script triển khai Azure (xem docs/DEPLOY.md)
 docs/                       DEPLOY.md (triển khai), DATABASE.md (thiết kế cơ sở dữ liệu)
@@ -220,6 +221,7 @@ Script đã đặt sẵn các biến này. Bảng dùng khi cần cấu hình ta
 | `AZURE_STORAGE_CONTAINER` | Container riêng tư; mặc định `documents` |
 | `AZURE_SERVICEBUS_NAMESPACE` | Namespace, không gồm `.servicebus.windows.net` |
 | `AZURE_SERVICEBUS_QUEUE` | Queue; mặc định `chungtu-events` |
+| `MALWARE_SCAN` | `1` để chặn xem và tải tệp chưa được Defender for Storage quét sạch; chỉ dùng với `BACKEND=azure` (script bật bằng `-MalwareScan`) |
 | `LEVEL2_THRESHOLD` | Hạn mức duyệt cấp 2; mặc định `20000000` |
 | `OVERDUE_DAYS` | Số ngày chờ duyệt bị coi là quá hạn; mặc định `3` |
 
