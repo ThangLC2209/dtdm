@@ -11,6 +11,16 @@ from . import workflow as wf
 def recipients(users: list[dict], event: dict) -> list[str]:
     status = event["status"]
     submitter = event["submitter"]
+    if status == wf.WITHDRAWN:
+        # Báo cho người đang được giao duyệt rằng không cần xử lý nữa
+        previous = event.get("from_status")
+        if previous == wf.PENDING_L1:
+            return [u["email"] for u in users
+                    if u["role"] == "manager" and u["department"] == event["department"]
+                    and u["email"] != submitter]
+        if previous == wf.PENDING_L2:
+            return [u["email"] for u in users if u["role"] == "accountant" and u["email"] != submitter]
+        return []
     if status == wf.PENDING_L1:
         return [u["email"] for u in users
                 if u["role"] == "manager" and u["department"] == event["department"]
@@ -36,6 +46,9 @@ def message_for(event: dict, to: str) -> str:
         return f"Chứng từ {code} - {title} đã qua cấp 1 và đang chờ bạn duyệt cấp 2."
     if kind == "document.approved":
         return f"Chứng từ {code} - {title} đã được {actor} duyệt. Quy trình hoàn tất."
+    if kind == "document.withdrawn":
+        reason = f" Lý do: {event['comment']}" if event.get("comment") else ""
+        return f"{actor} đã rút lại chứng từ {code} - {title}. Bạn không cần duyệt nữa.{reason}"
     if kind == "document.rejected":
         return f"Chứng từ {code} - {title} bị {actor} từ chối. Lý do: {event['comment']}"
     return f"Chứng từ {code} có cập nhật mới."

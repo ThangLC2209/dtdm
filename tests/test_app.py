@@ -512,3 +512,104 @@ def test_entra_identity_uses_upn_and_ignores_the_unverified_email_claim():
     assert auth.entra_email({"preferred_username": "An@Congty.vn", "email": "admin@congty.vn"}) == "an@congty.vn"
     assert auth.entra_email({"email": "admin@congty.vn"}) == ""  # chỉ có claim email: từ chối
     assert auth.entra_email({"preferred_username": "khong-phai-email"}) == ""
+
+
+# --------------------------------------------------------------------------- rút lại chứng từ
+def test_submitter_withdraws_a_pending_document_and_the_manager_is_told(app, repo):
+    doc_id = doc_id_of(Browser(app, AN).submit())
+    Browser(app, CUONG).post(f"/documents/{doc_id}/withdraw", {"comment": "Không phải của tôi"})
+    assert repo.get_document(doc_id)["status"] == wf.PENDING_L1  # người khác không rút được
+
+    an = Browser(app, AN)
+    assert "Rút lại chứng từ" in an.get(f"/documents/{doc_id}").get_data(as_text=True)
+    an.post(f"/documents/{doc_id}/withdraw", {"comment": "Nhầm số tiền"})
+    assert repo.get_document(doc_id)["status"] == wf.WITHDRAWN
+    assert [h["action"] for h in repo.list_audit(doc_id)] == ["submit", "withdraw"]
+    assert any("rút lại" in n["message"] for n in repo.list_notifications(CUONG))
+    assert "Đã rút lại" in an.get("/").get_data(as_text=True)  # thẻ trạng thái mới trên tổng quan
+
+    # Đã rút thì không duyệt được nữa, nhưng người nộp sửa và nộp lại được
+    Browser(app, CUONG).post(f"/documents/{doc_id}/decision", {"action": "approve"})
+    assert repo.get_document(doc_id)["status"] == wf.WITHDRAWN
+    an.post(f"/documents/{doc_id}/resubmit",
+            {"comment": "Đã sửa", "file": (io.BytesIO(PDF + b"v2"), "hoa-don-v2.pdf")})
+    doc = repo.get_document(doc_id)
+    assert doc["status"] == wf.PENDING_L1 and len(doc["versions"]) == 2
+
+
+def test_decided_documents_cannot_be_withdrawn(app, repo):
+    doc_id = doc_id_of(Browser(app, AN).submit())
+    Browser(app, CUONG).post(f"/documents/{doc_id}/decision", {"action": "approve"})
+    an = Browser(app, AN)
+    assert "Rút lại chứng từ" not in an.get(f"/documents/{doc_id}").get_data(as_text=True)
+    an.post(f"/documents/{doc_id}/withdraw", {})
+    assert repo.get_document(doc_id)["status"] == wf.APPROVED
+
+
+# --------------------------------------------------------------------------- báo cáo
+def test_reports_are_limited_to_admin_and_accountant(app):
+    Browser(app, AN).submit(amount="7.000.000")
+    for email in (AN, CUONG):
+        assert Browser(app, email).get("/reports").status_code == 403
+        assert Browser(app, email).get("/reports/export.xlsx").status_code == 403
+    page = Browser(app, HOA).get("/reports").get_data(as_text=True)
+    assert "Theo bộ phận" in page and "Theo tháng" in page and "7.000.000" in page
+    assert Browser(app, ADMIN).get("/reports?year=khong-phai-so").status_code == 200
+
+
+def test_report_export_is_a_spreadsheet(app):
+    Browser(app, AN).submit()
+    response = Browser(app, ADMIN).get("/reports/export.xlsx")
+    assert response.status_code == 200 and response.data.startswith(b"PK")
+    assert "spreadsheetml" in response.mimetype
+
+
+# --------------------------------------------------------------------------- quản lý mật khẩu
+def test_user_changes_their_own_password(pw_app):
+    register(Browser(pw_app), BOSS)
+    b = Browser(pw_app)
+    pw_login(b, BOSS)
+    new = {"password": "matkhau-moi-456", "confirm": "matkhau-moi-456"}
+    assert b.post("/account/password", {"current": "sai-mat-khau", **new}).status_code == 200
+    assert b.post("/account/password", {"current": "matkhau-123", **new}).status_code == 302
+    assert pw_login(Browser(pw_app), BOSS).status_code == 200  # mật khẩu cũ hết hiệu lực
+    assert pw_login(Browser(pw_app), BOSS, "matkhau-moi-456").status_code == 302
+
+
+def test_change_password_page_exists_only_in_password_mode(app):
+    assert Browser(app, AN).get("/account/password").status_code == 404
+
+
+def test_admin_adds_a_user_with_a_temporary_password(pw_app):
+    repo = pw_app.extensions["svc"].repo
+    register(Browser(pw_app), BOSS)
+    admin = Browser(pw_app)
+    pw_login(admin, BOSS)
+    form = {"email": NEW, "name": "Người Mới", "role": "accountant",
+            "department": "Tài chính - Kế toán", "action": "save"}
+    admin.post("/admin/users", form)  # thiếu mật khẩu tạm: không tạo tài khoản dùng không được
+    assert repo.get_user(NEW) is None
+    admin.post("/admin/users", {**form, "password": "ngan"})
+    assert repo.get_user(NEW) is None
+    admin.post("/admin/users", {**form, "password": "mat-khau-tam-1"})
+    user = repo.get_user(NEW)
+    assert user["role"] == "accountant" and user["status"] == "active"
+    assert user["approved_by"] == BOSS
+    assert pw_login(Browser(pw_app), NEW, "mat-khau-tam-1").status_code == 302
+
+
+def test_admin_resets_a_forgotten_password(pw_app):
+    repo = pw_app.extensions["svc"].repo
+    register(Browser(pw_app), BOSS)
+    register(Browser(pw_app), NEW)
+    admin = Browser(pw_app)
+    pw_login(admin, BOSS)
+    base = {"email": NEW, "name": "Người Mới", "role": "employee", "department": "Kỹ thuật"}
+    admin.post("/admin/users", {**base, "action": "approve"})
+    admin.post("/admin/users", {**base, "action": "save", "password": "dat-lai-789"})
+    assert pw_login(Browser(pw_app), NEW, "dat-lai-789").status_code == 302
+    assert pw_login(Browser(pw_app), NEW).status_code == 200  # mật khẩu cũ không còn dùng được
+    # Lưu vai trò mà để trống ô mật khẩu thì không đụng tới mật khẩu
+    stored = repo.get_user(NEW)["password_hash"]
+    admin.post("/admin/users", {**base, "action": "save", "password": ""})
+    assert repo.get_user(NEW)["password_hash"] == stored

@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Báo cáo · Chứng từ số{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Báo cáo năm {{ summary.year }}</h1>
+  <a class="btn" href="{{ url_for('main.export_report', year=summary.year) }}">Xuất Excel</a>
+</div>
+
+<form class="filters" method="get" action="{{ url_for('main.report') }}">
+  <label>Năm
+    <select name="year">
+      {% for y in years %}<option value="{{ y }}" {% if y == summary.year %}selected{% endif %}>{{ y }}</option>{% endfor %}
+    </select>
+  </label>
+  <button class="btn" type="submit">Xem</button>
+</form>
+
+<section class="stats stats-3">
+  <div class="stat"><span>Số chứng từ</span><strong>{{ summary.total.count }}</strong></div>
+  <div class="stat"><span>Tổng tiền</span><strong>{{ summary.total.amount|money }}</strong></div>
+  <div class="stat stat-approved"><span>Tiền đã duyệt</span><strong>{{ summary.total.approved_amount|money }}</strong></div>
+</section>
+
+{% macro table(rows, first_header, key) %}
+<div class="table-wrap">
+<table class="table">
+  <thead>
+    <tr>
+      <th>{{ first_header }}</th><th class="num">Số chứng từ</th><th class="num">Tổng tiền</th><th class="num">Tiền đã duyệt</th>
+      {% for status, label in STATUS_LABELS.items() %}<th class="num">{{ label }}</th>{% endfor %}
+    </tr>
+  </thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td>{{ r[key] }}</td>
+      <td class="num">{{ r.count }}</td>
+      <td class="num">{{ r.amount|money }}</td>
+      <td class="num">{{ r.approved_amount|money }}</td>
+      {% for status in STATUS_LABELS %}<td class="num">{{ r.by_status[status] }}</td>{% endfor %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endmacro %}
+
+<section class="card">
+  <h2>Theo bộ phận</h2>
+  {{ table(summary.departments, "Bộ phận", "department") }}
+</section>
+
+<section class="card">
+  <h2>Theo tháng</h2>
+  <p class="muted">Tính theo ngày nộp (giờ Việt Nam). "Tiền đã duyệt" chỉ cộng số tiền của chứng từ đã hoàn tất duyệt; các cột sau là số chứng từ theo trạng thái.</p>
+  {{ table(summary.months, "Tháng", "label") }}
+</section>
+{% endblock %}

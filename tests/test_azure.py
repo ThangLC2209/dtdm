@@ -275,3 +275,58 @@ def test_document_codes_are_sequential_and_unique(repo):
 def test_create_app_refuses_unsafe_cloud_config():
     with pytest.raises(RuntimeError):
         create_app({"BACKEND": "azure", "AUTH_MODE": "demo"})
+
+
+class FakeMssqlConnection:
+    """Giả kết nối SQL Server: trả định nghĩa ràng buộc có sẵn và ghi lại các câu SQL đã chạy."""
+
+    def __init__(self, definitions):
+        self.dialect = types.SimpleNamespace(name="mssql")
+        self.definitions = definitions
+        self.statements = []
+
+    def execute(self, statement, params=None):
+        sql = str(statement)
+        self.statements.append(sql)
+        if "sys.check_constraints" in sql:
+            value = self.definitions.get(params["name"])
+            return types.SimpleNamespace(scalar_one_or_none=lambda: value)
+        return None
+
+
+def test_outdated_check_constraints_are_replaced_on_sql_server():
+    """Database tạo trước khi có trạng thái WITHDRAWN phải được nâng cấp, nếu không sẽ từ chối ghi."""
+    old_status = "([status]='PENDING_L1' OR [status]='PENDING_L2' OR [status]='APPROVED' OR [status]='REJECTED')"
+    current_action = " OR ".join(f"[action]='{a}'" for a in wf.ACTION_LABELS)
+    conn = FakeMssqlConnection({"ck_documents_status": old_status, "ck_audit_action": current_action})
+    assert azure.upgrade_check_constraints(conn) == ["ck_documents_status"]
+    changes = [s for s in conn.statements if s.startswith("ALTER")]
+    assert changes[0] == "ALTER TABLE documents DROP CONSTRAINT ck_documents_status"
+    assert changes[1].startswith("ALTER TABLE documents ADD CONSTRAINT ck_documents_status CHECK")
+    assert "'WITHDRAWN'" in changes[1]
+    assert len(changes) == 2  # ràng buộc đã đủ giá trị thì giữ nguyên
+
+
+def test_missing_check_constraint_is_added_without_dropping():
+    conn = FakeMssqlConnection({})
+    assert set(azure.upgrade_check_constraints(conn)) == {"ck_documents_status", "ck_audit_action"}
+    assert not any("DROP" in s for s in conn.statements)
+
+
+def test_constraint_upgrade_is_skipped_outside_sql_server(repo):
+    with repo.engine.begin() as conn:
+        assert azure.upgrade_check_constraints(conn) == []
+
+
+def test_withdrawn_from_level_2_notifies_accountants(repo):
+    make_doc(repo)
+    repo.upsert_user({"email": "ketoan@congty.vn", "name": "Kế Toán", "role": "accountant",
+                      "department": "Tài chính - Kế toán"})
+    event = {"id": "e9", "type": "document.withdrawn", "doc_id": "d1", "code": "CT-1", "title": "Hóa đơn",
+             "department": "Kỹ thuật", "submitter": AN["email"], "status": wf.WITHDRAWN,
+             "from_status": wf.PENDING_L2, "actor": AN["email"], "actor_name": "Ấn", "comment": "",
+             "at": T1}
+    assert worker.handle_event(repo, event) == 1
+    [note] = repo.list_notifications("ketoan@congty.vn")
+    assert "rút lại" in note["message"]
+    assert repo.list_notifications(SEP["email"]) == []  # trưởng bộ phận không còn liên quan

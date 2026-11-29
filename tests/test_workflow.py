@@ -95,3 +95,34 @@ def test_visibility_follows_role_and_department():
     assert not wf.can_view(DUNG, doc)
     other = {**AN, "email": "khac@example.com"}
     assert not wf.can_view(other, doc)
+
+
+# ---------------------------------------------------------------------------- rút lại
+@pytest.mark.parametrize("status", [wf.PENDING_L1, wf.PENDING_L2])
+def test_submitter_can_withdraw_a_pending_document(status):
+    updates, audit, event = wf.withdraw(make_doc(status=status), AN, " Nhầm số tiền ", NOW)
+    assert updates == {"status": wf.WITHDRAWN, "updated_at": NOW}
+    assert audit["action"] == "withdraw" and audit["from_status"] == status
+    assert audit["comment"] == "Nhầm số tiền"
+    assert event["type"] == "document.withdrawn" and event["from_status"] == status
+
+
+@pytest.mark.parametrize("actor", [CUONG, HOA, ADMIN, DUNG])
+def test_only_the_submitter_can_withdraw(actor):
+    with pytest.raises(wf.WorkflowError):
+        wf.withdraw(make_doc(), actor, "", NOW)
+
+
+@pytest.mark.parametrize("status", [wf.APPROVED, wf.REJECTED, wf.WITHDRAWN])
+def test_finished_or_withdrawn_documents_cannot_be_withdrawn(status):
+    assert not wf.can_withdraw(AN, make_doc(status=status))
+    with pytest.raises(wf.WorkflowError):
+        wf.withdraw(make_doc(status=status), AN, "", NOW)
+
+
+def test_withdrawn_document_cannot_be_decided_but_can_be_resubmitted():
+    doc = make_doc(status=wf.WITHDRAWN)
+    assert not wf.can_decide(CUONG, doc)
+    updates, audit, _ = wf.resubmit(doc, AN, {"filename": "v2.pdf"}, "Đã sửa", NOW)
+    assert updates["status"] == wf.PENDING_L1 and audit["from_status"] == wf.WITHDRAWN
+    assert not wf.can_resubmit(CUONG, doc)  # chỉ người nộp

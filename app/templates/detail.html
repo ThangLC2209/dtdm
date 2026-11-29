@@ -56,6 +56,20 @@
     </section>
     {% endif %}
 
+    {% if can_withdraw %}
+    <section class="card">
+      <h2>Rút lại chứng từ</h2>
+      <p class="muted">Rút lại khi cần sửa nội dung hoặc không cần duyệt nữa. Người đang được giao duyệt sẽ nhận thông báo, và bạn có thể nộp lại sau.</p>
+      <form class="form" method="post" action="{{ url_for('main.withdraw', doc_id=doc.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>Lý do <span class="muted">(không bắt buộc)</span>
+          <textarea name="comment" rows="2" maxlength="500"></textarea>
+        </label>
+        <div class="actions"><button class="btn btn-danger" type="submit">Rút lại</button></div>
+      </form>
+    </section>
+    {% endif %}
+
     {% if can_resubmit %}
     <section class="card card-action">
       <h2>Nộp lại</h2>

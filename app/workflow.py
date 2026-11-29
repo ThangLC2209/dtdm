@@ -12,12 +12,14 @@ PENDING_L1 = "PENDING_L1"
 PENDING_L2 = "PENDING_L2"
 APPROVED = "APPROVED"
 REJECTED = "REJECTED"
+WITHDRAWN = "WITHDRAWN"
 
 STATUS_LABELS = {
     PENDING_L1: "Chờ trưởng bộ phận duyệt",
     PENDING_L2: "Chờ kế toán trưởng duyệt",
     APPROVED: "Đã duyệt",
     REJECTED: "Bị từ chối",
+    WITHDRAWN: "Đã rút lại",
 }
 
 ROLES = {
@@ -43,6 +45,7 @@ ACTION_LABELS = {
     "approve": "Duyệt",
     "reject": "Từ chối",
     "resubmit": "Nộp lại",
+    "withdraw": "Rút lại",
 }
 
 
@@ -75,7 +78,13 @@ def can_decide(user: dict, doc: dict) -> bool:
 
 
 def can_resubmit(user: dict, doc: dict) -> bool:
-    return doc["status"] == REJECTED and doc["submitter"] == user["email"]
+    """Người nộp sửa và nộp lại chứng từ bị từ chối hoặc chứng từ chính mình đã rút lại."""
+    return doc["status"] in (REJECTED, WITHDRAWN) and doc["submitter"] == user["email"]
+
+
+def can_withdraw(user: dict, doc: dict) -> bool:
+    """Chỉ người nộp được rút lại, và chỉ khi chứng từ còn đang chờ duyệt."""
+    return doc["status"] in (PENDING_L1, PENDING_L2) and doc["submitter"] == user["email"]
 
 
 def _audit(doc: dict, user: dict, action: str, from_status: str | None, to_status: str,
@@ -160,11 +169,30 @@ def decide(doc: dict, user: dict, action: str, comment: str, threshold: int,
     )
 
 
+def withdraw(doc: dict, user: dict, reason: str, now: str) -> tuple[dict, dict, dict]:
+    """Người nộp rút lại chứng từ đang chờ duyệt. Trả về (cập nhật, nhật ký, sự kiện).
+
+    Sự kiện mang thêm `from_status` để worker báo đúng người đang được giao duyệt.
+    """
+    if not can_withdraw(user, doc):
+        raise WorkflowError("Chỉ người nộp được rút lại chứng từ đang chờ duyệt.")
+    reason = (reason or "").strip()
+    current = doc["status"]
+    updates = {"status": WITHDRAWN, "updated_at": now}
+    event = _event("document.withdrawn", doc, user, WITHDRAWN, reason, now)
+    event["from_status"] = current
+    return (
+        updates,
+        _audit(doc, user, "withdraw", current, WITHDRAWN, reason, now),
+        event,
+    )
+
+
 def resubmit(doc: dict, user: dict, file_meta: dict, note: str,
              now: str) -> tuple[dict, dict, dict]:
-    """Người nộp tải phiên bản tệp mới sau khi bị từ chối; quy trình duyệt bắt đầu lại."""
+    """Người nộp tải phiên bản tệp mới sau khi bị từ chối hoặc đã rút; quy trình duyệt bắt đầu lại."""
     if not can_resubmit(user, doc):
-        raise WorkflowError("Chỉ người nộp mới được nộp lại chứng từ đã bị từ chối.")
+        raise WorkflowError("Chỉ người nộp mới được nộp lại chứng từ đã bị từ chối hoặc đã rút lại.")
     note = (note or "").strip()
     new_status = initial_status(user)
     versions = list(doc.get("versions", []))

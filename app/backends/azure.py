@@ -214,6 +214,35 @@ def counter_lock_query(name: str):
                    "WITH (UPDLOCK, HOLDLOCK)")
 
 
+# Ràng buộc CHECK sinh từ danh sách giá trị trong code. Khi code thêm giá trị mới (ví dụ trạng
+# thái WITHDRAWN), database đã tạo từ trước vẫn giữ ràng buộc cũ và từ chối ghi, nên phải thay.
+UPGRADABLE_CHECKS = {
+    "ck_documents_status": ("documents", "status", tuple(wf.STATUS_LABELS)),
+    "ck_audit_action": ("audit_log", "action", tuple(wf.ACTION_LABELS)),
+}
+
+
+def upgrade_check_constraints(conn) -> list[str]:
+    """SQL Server: thay các ràng buộc CHECK còn thiếu giá trị. Trả về tên ràng buộc đã thay.
+
+    SQLite (dùng trong test) luôn tạo bảng mới từ lược đồ hiện tại nên không cần bước này.
+    """
+    if conn.dialect.name != "mssql":
+        return []
+    changed = []
+    for name, (table, column, values) in UPGRADABLE_CHECKS.items():
+        definition = conn.execute(text("SELECT definition FROM sys.check_constraints WHERE name = :name"),
+                                  {"name": name}).scalar_one_or_none()
+        # SQL Server lưu dạng ([status]='A' OR [status]='B'): đủ mọi giá trị thì giữ nguyên
+        if definition is not None and all(f"'{value}'" in definition for value in values):
+            continue
+        if definition is not None:
+            conn.execute(text(f"ALTER TABLE {table} DROP CONSTRAINT {name}"))
+        conn.execute(text(f"ALTER TABLE {table} ADD CONSTRAINT {name} CHECK ({_in(column, values)})"))
+        changed.append(name)
+    return changed
+
+
 def has_legacy_schema(engine) -> bool:
     """Bảng `documents` có cột `payload` nghĩa là đang dùng lược đồ JSON cũ."""
     inspector = inspect(engine)
@@ -239,6 +268,7 @@ class AzureSQLRepo:
                 "Hãy sao lưu database rồi chạy: python scripts/migrate_sql_schema.py")
         metadata.create_all(self.engine)
         with self.engine.begin() as conn:
+            upgrade_check_constraints(conn)
             for name in wf.DEPARTMENTS:
                 self._ensure_department(conn, name)
 

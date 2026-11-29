@@ -97,7 +97,7 @@ erDiagram
 - **Chuẩn hóa dạng 3NF.** Tên người nộp (`submitter_name`), tên người duyệt (`by_name`) và số chứng từ trong nhật ký, thông báo được lấy bằng phép nối với `users` và `documents`, không lưu lặp lại.
 - **Ngoại lệ có chủ đích:** `audit_log.actor_name` và `audit_log.actor_role` lưu giá trị *tại thời điểm thao tác*. Nhật ký kiểm toán phải giữ đúng lịch sử, kể cả khi người dùng đổi tên hoặc đổi vai trò sau này.
 - **Phiên bản tệp và lượt duyệt là bảng con** (`document_versions`, `approvals`) thay vì mảng JSON. Nhờ đó có thể truy vấn, ví dụ "ai đã duyệt bao nhiêu chứng từ trong tháng".
-- **Ràng buộc CHECK** cho `role`, `status`, `type`, `decision`, `action`, `level`, `amount >= 0`, để dữ liệu sai bị chặn ngay ở tầng cơ sở dữ liệu.
+- **Ràng buộc CHECK** cho `role`, `status`, `type`, `decision`, `action`, `level`, `amount >= 0`, để dữ liệu sai bị chặn ngay ở tầng cơ sở dữ liệu. Ràng buộc `ck_documents_status` và `ck_audit_action` được sinh từ `STATUS_LABELS` và `ACTION_LABELS` trong `app/workflow.py`. Khi code thêm giá trị mới (ví dụ trạng thái `WITHDRAWN` và hành động `withdraw`), ứng dụng tự thay hai ràng buộc này lúc khởi động trên SQL Server (`upgrade_check_constraints` trong `app/backends/azure.py`), nên database đã triển khai không cần sửa tay.
 - **Không có ON DELETE CASCADE.** Ứng dụng không xóa chứng từ, và SQL Server không cho nhiều đường cascade tới cùng một bảng.
 - **Chỉ mục** cho các cột hay lọc: `documents(status)`, `documents(department)`, `documents(submitter_email)`, `documents(created_at)`, `audit_log(doc_id, at)`, `notifications(recipient, at)`.
 - **Kiểu dữ liệu:** chuỗi tiếng Việt dùng `NVARCHAR` để không mất dấu. Thời gian lưu `DATETIME2(3)` theo UTC. Ứng dụng vẫn nhận và trả về chuỗi ISO như `2026-11-16T03:00:00.000Z`.

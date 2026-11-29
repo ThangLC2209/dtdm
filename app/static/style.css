@@ -134,6 +134,7 @@ small { font-size: 12.5px; }
 .status-pending_l2 { background: var(--violet-tint); color: var(--violet); }
 .status-approved { background: var(--green-tint); color: var(--green); }
 .status-rejected { background: var(--red-tint); color: var(--red); }
+.status-withdrawn { background: var(--bg); color: var(--muted); }
 
 .flash { padding: 11px 16px; border-radius: 8px; margin-bottom: 16px; font-weight: 600; }
 .flash-success { background: var(--green-tint); color: var(--green); }
@@ -141,7 +142,8 @@ small { font-size: 12.5px; }
 .empty { color: var(--muted); margin: 4px 0; }
 
 /* ---------- số liệu tổng quan ---------- */
-.stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+.stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+.stats.stats-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .stat {
   display: grid; gap: 4px; padding: 14px 16px; background: var(--surface);
   border: 1px solid var(--line); border-radius: var(--radius); border-left: 4px solid var(--muted); color: var(--ink);
@@ -154,6 +156,7 @@ small { font-size: 12.5px; }
 .stat-pending_l2 { border-left-color: var(--violet); }
 .stat-approved { border-left-color: #2a9353; }
 .stat-rejected { border-left-color: var(--red); }
+.stat-withdrawn { border-left-color: var(--line-strong); }
 
 .dash-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 18px; align-items: stretch; }
 .dash-grid > .card { margin-bottom: 18px; }
@@ -210,6 +213,7 @@ textarea { resize: vertical; }
 .hint { margin: 0; padding: 10px 14px; background: var(--bg); border-radius: 8px; font-size: 13.5px; }
 .filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; align-items: end; }
 .filters .f-wide { grid-column: span 2; }
+.filters + .stats { margin-top: 16px; }
 .filter-actions { display: flex; gap: 8px; }
 
 /* ---------- chi tiết chứng từ ---------- */

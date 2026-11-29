@@ -15,7 +15,7 @@ from flask import (Blueprint, abort, current_app, flash, g, redirect, render_tem
                    send_file, session, url_for)
 from werkzeug.utils import secure_filename
 
-from . import auth, worker
+from . import auth, reports, worker
 from . import workflow as wf
 from .config import MIN_BOOTSTRAP_CODE_LENGTH
 from .services import log, now_iso
@@ -617,6 +617,7 @@ def document_detail(doc_id):
     return render_template("detail.html", doc=doc, history=svc().repo.list_audit(doc_id),
                            can_decide=wf.can_decide(g.user, doc),
                            can_resubmit=wf.can_resubmit(g.user, doc),
+                           can_withdraw=wf.can_withdraw(g.user, doc),
                            current=current, previewable=current["content_type"] in PREVIEW_TYPES,
                            waiting=waiting_days(doc, utcnow()) if doc["status"] in PENDING else None)
 
@@ -678,6 +679,31 @@ def resubmit(doc_id):
     return redirect(url_for("main.document_detail", doc_id=doc_id))
 
 
+@bp.post("/documents/<doc_id>/withdraw")
+@auth.login_required
+def withdraw(doc_id):
+    """Người nộp rút lại chứng từ đang chờ duyệt; có thể sửa và nộp lại sau."""
+    get_viewable_document(doc_id)
+    reason = request.form.get("comment", "")[:500]
+    now = now_iso()
+    events = []
+
+    def change(current):
+        updates, audit, event = wf.withdraw(current, g.user, reason, now)
+        events[:] = [event]  # transaction có thể chạy lại: chỉ giữ sự kiện của lần cuối
+        return updates, audit
+
+    try:
+        doc = svc().repo.transition(doc_id, change)
+    except wf.WorkflowError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("main.document_detail", doc_id=doc_id))
+    publish(events[0])
+    log("INFO", "Đã rút lại chứng từ", doc_id=doc_id, actor=g.user["email"])
+    flash(f"Đã rút lại chứng từ {doc['code']}. Bạn có thể sửa và nộp lại.", "success")
+    return redirect(url_for("main.document_detail", doc_id=doc_id))
+
+
 @bp.get("/documents/<doc_id>/file/<int:version>")
 @auth.login_required
 def download(doc_id, version):
@@ -732,6 +758,89 @@ def audit_log():
     return render_template("audit.html", rows=svc().repo.list_audit())
 
 
+def _report_year(years: list[int], today: date) -> int:
+    try:
+        year = int(request.args.get("year", today.year))
+    except ValueError:
+        return today.year
+    return year if year in years else today.year
+
+
+@bp.get("/reports")
+@auth.roles_required("admin", "accountant")
+def report():
+    """Báo cáo theo bộ phận và theo tháng của một năm (admin và kế toán trưởng xem mọi chứng từ)."""
+    docs = svc().repo.list_documents()
+    today = utcnow().astimezone(VN_TZ).date()
+    years = reports.available_years(docs, today)
+    year = _report_year(years, today)
+    return render_template("reports.html", summary=reports.summarize(docs, year), years=years)
+
+
+@bp.get("/reports/export.xlsx")
+@auth.roles_required("admin", "accountant")
+def export_report():
+    docs = svc().repo.list_documents()
+    today = utcnow().astimezone(VN_TZ).date()
+    year = _report_year(reports.available_years(docs, today), today)
+    summary = reports.summarize(docs, year)
+    statuses = list(wf.STATUS_LABELS)
+    headers = (["Nhóm", "Bộ phận / Tháng", "Số chứng từ", "Tổng tiền (đồng)", "Tiền đã duyệt (đồng)"]
+               + [f"Số {wf.STATUS_LABELS[s].lower()}" for s in statuses])
+
+    def line(group, label, row):
+        return ([group, label, row["count"], row["amount"], row["approved_amount"]]
+                + [row["by_status"][s] for s in statuses])
+
+    rows = ([line("Bộ phận", r["department"], r) for r in summary["departments"]]
+            + [line("Tháng", m["label"], m) for m in summary["months"]]
+            + [line("Tổng", f"Năm {year}", summary["total"])])
+    data = build_xlsx(headers, rows, sheet_name=f"Báo cáo {year}",
+                      widths=[10, 24, 12, 18, 18] + [16] * len(statuses))
+    log("INFO", "Xuất báo cáo ra Excel", year=year, actor=g.user["email"])
+    return send_file(io.BytesIO(data), as_attachment=True, download_name=f"bao-cao-{year}.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+@bp.route("/account/password", methods=["GET", "POST"])
+@auth.login_required
+def change_password():
+    """Người dùng tự đổi mật khẩu (chỉ ở chế độ đăng nhập bằng mật khẩu)."""
+    if current_app.config["AUTH_MODE"] != "password":
+        abort(404)
+    if request.method == "POST":
+        limits = current_app.extensions["throttles"]
+        key = g.user["email"]
+        # Dùng chung bộ đếm với trang đăng nhập: phiên bị lộ cũng không dò được mật khẩu cũ
+        if limits["login_email"].blocked(key):
+            flash("Bạn đã nhập sai quá nhiều lần. Hãy thử lại sau.", "error")
+            return render_template("account_password.html", min_length=auth.MIN_PASSWORD_LENGTH), 429
+        current = request.form.get("current", "")
+        new = request.form.get("password", "")
+        confirm = request.form.get("confirm", "")
+        error = None
+        if not auth.verify_password(g.user, current):
+            limits["login_email"].hit(key)
+            error = "Mật khẩu hiện tại không đúng."
+        elif len(new) < auth.MIN_PASSWORD_LENGTH:
+            error = f"Mật khẩu mới cần tối thiểu {auth.MIN_PASSWORD_LENGTH} ký tự."
+        elif len(new) > auth.MAX_PASSWORD_LENGTH:
+            error = f"Mật khẩu mới tối đa {auth.MAX_PASSWORD_LENGTH} ký tự."
+        elif new != confirm:
+            error = "Mật khẩu nhập lại không khớp."
+        elif new == current:
+            error = "Mật khẩu mới phải khác mật khẩu hiện tại."
+        if error:
+            flash(error, "error")
+        else:
+            svc().repo.upsert_user({**g.user, "password_hash": auth.hash_password(new)})
+            limits["login_email"].reset(key)
+            log("NOTICE", "Đổi mật khẩu", email=key)
+            flash("Đã đổi mật khẩu.", "success")
+            return redirect(url_for("main.dashboard"))
+    return render_template("account_password.html", min_length=auth.MIN_PASSWORD_LENGTH)
+
+
 @bp.route("/admin/users", methods=["GET", "POST"])
 @auth.roles_required("admin")
 def users():
@@ -754,14 +863,32 @@ def users():
                 log("NOTICE", "Khóa/từ chối tài khoản", target=email, actor=g.user["email"])
                 flash(f"Đã khóa tài khoản {email}.", "success")
             return redirect(url_for("main.users"))
+        # Ở chế độ mật khẩu, quản trị viên đặt mật khẩu tạm khi thêm người dùng hoặc đặt lại khi
+        # người dùng quên; người dùng nên tự đổi ở trang Đổi mật khẩu sau khi đăng nhập.
+        new_password = request.form.get("password", "") if password_mode and action == "save" else ""
+        password_error = None
+        if new_password and not (auth.MIN_PASSWORD_LENGTH <= len(new_password) <= auth.MAX_PASSWORD_LENGTH):
+            password_error = (f"Mật khẩu tạm cần từ {auth.MIN_PASSWORD_LENGTH} đến "
+                              f"{auth.MAX_PASSWORD_LENGTH} ký tự.")
+        elif password_mode and action == "save" and existing is None and not new_password:
+            password_error = "Cần đặt mật khẩu tạm để người dùng mới đăng nhập được."
         if "@" not in email or role not in wf.ROLES or department not in wf.DEPARTMENTS:
             flash("Thông tin người dùng không hợp lệ.", "error")
         elif email == g.user["email"] and role != "admin":
             flash("Không thể tự hạ quyền quản trị của chính mình.", "error")
+        elif password_error:
+            flash(password_error, "error")
         else:
             # Giữ lại các trường khác (mật khẩu, trạng thái...) khi cập nhật vai trò
             user = {**(existing or {}), "email": email, "role": role, "department": department,
                     "name": name or (existing or {}).get("name") or email.split("@")[0]}
+            if new_password:
+                user["password_hash"] = auth.hash_password(new_password)
+                if existing is None:  # quản trị viên tự thêm nên coi như đã duyệt
+                    user["status"] = auth.ACTIVE
+                    user["approved_by"] = g.user["email"]
+                    user["approved_at"] = now_iso()
+                log("NOTICE", "Quản trị viên đặt mật khẩu", target=email, actor=g.user["email"])
             if action in ("approve", "unlock"):
                 if existing is None:
                     abort(400)

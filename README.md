@@ -1,24 +1,71 @@
 # Chứng từ số
 
-Ứng dụng web Flask tiếp nhận, lưu trữ và phê duyệt chứng từ. Giữ nguyên quy trình nghiệp vụ hiện có, hỗ trợ chạy local và có thể triển khai Azure với đăng nhập Microsoft Entra ID, Azure SQL, Blob Storage và Service Bus.
+Ứng dụng web Flask để tiếp nhận, lưu trữ và phê duyệt chứng từ (hóa đơn, đề nghị thanh toán, phiếu thu, phiếu chi, hợp đồng). Hệ thống chạy được trên máy cá nhân để phát triển và được thiết kế để **triển khai trên Microsoft Azure** (Container Apps, Azure SQL, Blob Storage, Service Bus, Key Vault).
+
+> Nhánh phát triển hiện tại: **`feature/azure-deployment`**. Đọc mục [Dành cho thành viên mới](#dành-cho-thành-viên-mới) trước khi sửa code.
 
 ## Chức năng
 
-- Nộp chứng từ kèm tệp PDF, PNG, JPG, DOCX hoặc XLSX; lưu phiên bản và mã kiểm tra SHA-256.
-- Quy trình phê duyệt nhiều cấp theo vai trò và hạn mức; không ai tự duyệt chứng từ của mình.
-- Quản lý người dùng, vai trò, bộ phận, thông báo và nhật ký kiểm toán.
-- Phân quyền phía máy chủ cho từng vai trò và chứng từ.
+**Chứng từ**
+- Nộp chứng từ kèm tệp PDF, PNG, JPG, DOCX hoặc XLSX (tối đa 10 MB). Hệ thống kiểm tra đuôi tệp và chữ ký đầu tệp, lưu từng phiên bản kèm mã SHA-256.
+- Duyệt hai cấp theo vai trò và hạn mức: trưởng bộ phận duyệt cấp 1, chứng từ từ `LEVEL2_THRESHOLD` (mặc định 20.000.000 đồng) trở lên cần kế toán trưởng duyệt cấp 2. Không ai tự duyệt chứng từ của mình; từ chối phải có lý do.
+- **Rút lại** chứng từ đang chờ duyệt (chỉ người nộp). Người đang được giao duyệt nhận thông báo.
+- **Nộp lại** phiên bản tệp mới sau khi bị từ chối hoặc đã rút lại; quy trình duyệt bắt đầu lại.
+- Xem trước PDF và ảnh ngay trong trang chi tiết; tải được mọi phiên bản cũ.
 
-## Công nghệ
+**Tra cứu và báo cáo**
+- Danh sách: tìm theo số, tiêu đề, người nộp; lọc theo trạng thái, loại, khoảng ngày, khoảng số tiền; sắp xếp; phân trang; **xuất Excel** đúng danh sách đang lọc.
+- Tổng quan: số chứng từ và tổng tiền theo trạng thái, biểu đồ 6 tháng gần nhất, danh sách chứng từ chờ duyệt quá hạn (`OVERDUE_DAYS`, mặc định 3 ngày).
+- **Báo cáo năm** theo bộ phận và theo tháng (số chứng từ, tổng tiền, tiền đã duyệt, số theo từng trạng thái), xuất Excel. Dành cho quản trị viên và kế toán trưởng.
+- Thông báo trong ứng dụng và nhật ký kiểm toán cho mọi thao tác.
 
-- Flask, Python 3.11+
-- Đăng nhập thật: Microsoft Entra ID (OIDC authorization-code)
-- Dữ liệu: Azure SQL với lược đồ quan hệ chuẩn hóa (xem [docs/DATABASE.md](docs/DATABASE.md)); tệp riêng tư: Azure Blob Storage
-- Sự kiện/thông báo: Azure Service Bus
-- Container: Azure Container Apps
-- Azure SDK dùng managed identity; bí mật phải đặt bằng secret/Key Vault.
+**Người dùng và bảo mật**
+- Ba chế độ đăng nhập: `demo` (chỉ chạy local), `password` (email và mật khẩu, mặc định khi triển khai), `entra` (Microsoft Entra ID).
+- Ở chế độ `password`: nhân viên tự đăng ký và chờ duyệt; quản trị viên duyệt, khóa, mở khóa; **quản trị viên đặt mật khẩu tạm** khi thêm người dùng và **đặt lại mật khẩu** khi người dùng quên; người dùng **tự đổi mật khẩu**.
+- Quản trị viên đầu tiên chỉ tạo được khi có **mã khởi tạo** (`ADMIN_BOOTSTRAP_CODE`, trên Azure nằm trong Key Vault).
+- Chống dò mật khẩu: một email bị chặn 15 phút sau 10 lần sai, một IP sau 30 lần sai; một IP chỉ được gửi 10 lượt đăng ký mỗi giờ.
+- Phân quyền kiểm tra phía máy chủ, CSRF token cho mọi form, header bảo mật, cookie `Secure` khi chạy cloud.
 
-## Chạy local
+## Vai trò
+
+| Vai trò | Làm được |
+| --- | --- |
+| Nhân viên (`employee`) | Nộp, xem, rút lại và nộp lại chứng từ của mình |
+| Trưởng bộ phận (`manager`) | Như nhân viên; xem và duyệt cấp 1 chứng từ cùng bộ phận. Chứng từ do trưởng bộ phận tự nộp đi thẳng tới cấp 2 |
+| Kế toán trưởng (`accountant`) | Xem mọi chứng từ, duyệt cấp 2, xem nhật ký và báo cáo |
+| Quản trị (`admin`) | Xem mọi chứng từ, nhật ký, báo cáo; quản lý người dùng. Không có quyền duyệt |
+
+Trạng thái chứng từ: `PENDING_L1` (chờ trưởng bộ phận), `PENDING_L2` (chờ kế toán trưởng), `APPROVED`, `REJECTED`, `WITHDRAWN` (đã rút lại).
+
+## Cấu trúc mã nguồn
+
+```
+main.py                     Điểm khởi chạy (gunicorn main:app hoặc python main.py)
+app/
+  __init__.py               create_app(): đọc cấu hình, ProxyFix, giới hạn thử sai, chọn backend
+  config.py                 Biến môi trường; validate_config() chặn cấu hình không an toàn trên cloud
+  workflow.py               Quy tắc nghiệp vụ thuần (duyệt, từ chối, rút lại, nộp lại). Không đọc ghi dữ liệu
+  routes.py                 Toàn bộ trang và endpoint
+  auth.py                   Đăng nhập theo AUTH_MODE, băm mật khẩu, kiểm tra quyền
+  services.py               build_services(): chọn backend local | azure | gcp
+  worker.py                 Chọn người nhận và nội dung thông báo cho từng sự kiện
+  servicebus_worker.py      Tiến trình worker trên Azure: đọc Service Bus, tạo thông báo
+  reports.py                Tổng hợp báo cáo theo bộ phận và tháng (hàm thuần)
+  throttle.py               Giới hạn số lần thử sai theo cửa sổ trượt
+  xlsx.py                   Sinh tệp Excel không cần thư viện ngoài
+  backends/
+    local.py                JSON + thư mục tệp (phát triển, test)
+    azure.py                Azure SQL (lược đồ chuẩn hóa), Blob Storage, Service Bus
+    gcp.py                  Firestore, Cloud Storage, Pub/Sub (bản cũ, giữ để tham khảo)
+  templates/, static/       Giao diện tiếng Việt
+tests/                      pytest: workflow, HTTP, backend Azure, báo cáo, giới hạn thử sai
+scripts/                    seed_demo.py (dữ liệu mẫu), migrate_sql_schema.py (đổi lược đồ SQL cũ)
+deploy/azure-deploy.ps1     Script triển khai Azure (xem docs/DEPLOY.md)
+docs/                       DEPLOY.md (triển khai), DATABASE.md (thiết kế cơ sở dữ liệu)
+.claude/skills/             Hướng dẫn quy trình cho Claude Code (duyệt chứng từ, test, triển khai)
+```
+
+## Chạy trên máy cá nhân
 
 Cần Python 3.11 trở lên.
 
@@ -30,11 +77,9 @@ python scripts/seed_demo.py
 python main.py
 ```
 
-Mở http://127.0.0.1:8080. Chế độ local lưu JSON trong `data/` và dùng tài khoản mẫu không mật khẩu; chỉ dành cho phát triển/demo. Không dùng chế độ này với dữ liệu thật hoặc triển khai công khai.
+Mở http://127.0.0.1:8080. Chế độ mặc định là `demo`: dữ liệu lưu JSON trong `data/`, chọn tài khoản mẫu không cần mật khẩu. Chỉ dùng để phát triển và trình diễn, không dùng với dữ liệu thật.
 
-### Đăng nhập bằng email và mật khẩu (`AUTH_MODE=password`)
-
-Dùng khi chưa có Microsoft Entra ID nhưng vẫn cần tài khoản thật thay cho chế độ chọn tài khoản demo.
+### Thử chế độ đăng nhập bằng mật khẩu
 
 ```powershell
 $env:AUTH_MODE = "password"
@@ -44,69 +89,31 @@ $env:SECRET_KEY = "<chuỗi-ngẫu-nhiên-tối-thiểu-32-byte>"
 python main.py
 ```
 
-Luồng sử dụng:
+1. Quản trị viên vào `/register`, đăng ký bằng email trong `ADMIN_EMAILS` **kèm đúng mã** `ADMIN_BOOTSTRAP_CODE` ở ô "Mã khởi tạo quản trị". Sai hoặc thiếu mã thì không tạo tài khoản; chưa cấu hình mã thì không ai tạo được quản trị viên.
+2. Nhân viên tự đăng ký tại `/register` (mật khẩu 8–128 ký tự) và chờ duyệt. Hoặc quản trị viên thêm trực tiếp ở trang **Người dùng** kèm mật khẩu tạm.
+3. Quản trị viên vào **Người dùng**, chọn vai trò và bộ phận rồi bấm **Duyệt**. Ở đây cũng khóa, mở khóa và đặt lại mật khẩu.
+4. Người dùng đăng nhập tại `/login`, đổi mật khẩu bằng biểu tượng chìa khóa ở góc dưới thanh bên.
 
-1. Quản trị viên vào `/register`, đăng ký bằng email nằm trong `ADMIN_EMAILS` **kèm đúng mã** `ADMIN_BOOTSTRAP_CODE` ở ô "Mã khởi tạo quản trị". Tài khoản này được kích hoạt ngay với quyền quản trị. Nhập sai hoặc thiếu mã thì không tạo tài khoản, và chưa cấu hình mã thì không ai tạo được tài khoản quản trị.
-2. Nhân viên vào `/register`, nhập họ tên, email, bộ phận và mật khẩu (tối thiểu 8 ký tự). Tài khoản ở trạng thái **Chờ duyệt** và chưa đăng nhập được.
-3. Quản trị viên vào **Người dùng**, chọn vai trò và bộ phận cho từng đăng ký rồi bấm **Duyệt** (hoặc **Từ chối**).
-4. Từ đó nhân viên đăng nhập tại `/login` bằng email và mật khẩu đã đăng ký. Quản trị viên có thể **Khóa** hoặc **Mở khóa** tài khoản bất cứ lúc nào; tài khoản bị khóa mất quyền ngay ở thao tác kế tiếp.
+Mật khẩu chỉ lưu dạng băm (Werkzeug `scrypt`). Chưa có chức năng tự khôi phục mật khẩu qua email; người quên mật khẩu nhờ quản trị viên đặt lại.
 
-Mật khẩu chỉ lưu dạng băm (Werkzeug `scrypt`), không lưu bản gốc. Quyền quản trị đầu tiên chỉ cấp cho người giữ `ADMIN_BOOTSTRAP_CODE` (trên Azure là secret `admin-bootstrap-code` trong Key Vault), nên đăng ký trước bằng email quản trị không chiếm được quyền.
-
-Bảo vệ chống dò mật khẩu: một email bị chặn 15 phút sau 10 lần nhập sai, một IP bị chặn 15 phút sau 30 lần sai, và một IP chỉ được gửi 10 lượt đăng ký mỗi giờ (mật khẩu dài tối đa 128 ký tự). Bộ đếm nằm trong bộ nhớ từng tiến trình nên khi chạy nhiều bản, giới hạn thực tế là bội số của các con số trên. Chế độ này chưa có chức năng quên mật khẩu, và quản trị viên chưa thể đặt mật khẩu hộ cho tài khoản do mình thêm ở trang **Người dùng**.
-
-Chạy kiểm thử:
+### Chạy kiểm thử
 
 ```powershell
 python -m pytest -q
 ```
 
-## Cấu hình Azure
+Test không cần tài khoản cloud: backend Azure được thử bằng SQLite và mock. Mỗi test HTTP chạy hai lần, với kho JSON và với lược đồ SQL.
 
-### 1. Đăng ký Microsoft Entra ID
+## Triển khai lên Azure
 
-Trong Microsoft Entra admin center, tạo App registration dạng single-tenant. Thêm Redirect URI kiểu Web: `https://<tên-miền>/auth/callback`. Tạo client secret và lưu trong Azure Key Vault; không commit secret vào repository. Ứng dụng dùng OpenID Connect với scope `openid`, `profile`, `email`.
-
-### 2. Tạo dịch vụ Azure
-
-Tạo Azure SQL Database, Storage Account, Service Bus namespace/queue và Azure Container Apps Environment trong region phù hợp. Blob container `documents` cần để private; bật soft delete/versioning theo chính sách lưu trữ. Bật managed identity cho Container App và cấp quyền tối thiểu: `Storage Blob Data Contributor`, `Azure Service Bus Data Sender`/`Receiver`; giới hạn SQL identity vào database ứng dụng. Lưu `SECRET_KEY` và `AZURE_CLIENT_SECRET` trong Key Vault.
-
-### 3. Cấu hình ứng dụng
-
-Đặt các giá trị trong Container Apps secrets/environment:
-
-| Biến | Mục đích |
-| --- | --- |
-| `BACKEND` | `azure` |
-| `AUTH_MODE` | `entra` |
-| `SECRET_KEY` | Khóa ký session cookie ngẫu nhiên, tối thiểu 32 byte |
-| `AZURE_TENANT_ID` | Tenant ID Entra |
-| `AZURE_CLIENT_ID` | Application (client) ID |
-| `AZURE_CLIENT_SECRET` | Secret app registration; nên lấy từ Key Vault |
-| `AZURE_REDIRECT_URI` | URL callback tuyệt đối, ví dụ `https://<host>/auth/callback` |
-| `AZURE_POST_LOGOUT_REDIRECT_URI` | Đường dẫn sau đăng xuất; mặc định `/login` |
-| `ADMIN_EMAILS` | Email quản trị khởi tạo, cách nhau bằng dấu phẩy |
-| `ADMIN_BOOTSTRAP_CODE` | Chỉ cho `AUTH_MODE=password`: mã (tối thiểu 16 ký tự) phải nhập khi đăng ký email quản trị; lấy từ Key Vault |
-| `TRUST_PROXY` | `1` để tin `X-Forwarded-*` của ingress (lấy IP và https thật); mặc định `1` khi `BACKEND` là `azure` hoặc `gcp` |
-| `AZURE_SQL_URL` | SQLAlchemy URL đến Azure SQL |
-| `AZURE_STORAGE_ACCOUNT_URL` | `https://<storage>.blob.core.windows.net` |
-| `AZURE_STORAGE_CONTAINER` | Private container; mặc định `documents` |
-| `AZURE_SERVICEBUS_NAMESPACE` | Namespace, không gồm `.servicebus.windows.net` |
-| `AZURE_SERVICEBUS_QUEUE` | Queue; mặc định `chungtu-events` |
-| `LEVEL2_THRESHOLD` | Hạn mức duyệt cấp 2; mặc định `20000000` |
-
-Khi chạy trên cloud (`BACKEND` khác `local`), ứng dụng từ chối khởi động nếu `SECRET_KEY` chưa đặt hoặc ngắn hơn 32 ký tự, hoặc nếu `AUTH_MODE=demo`.
-
-### 4. Triển khai tự động bằng script
-
-`deploy/azure-deploy.ps1` tạo toàn bộ hạ tầng và triển khai ứng dụng. Chạy trên máy có Azure CLI, tài khoản có quyền Owner trên subscription:
+Hướng dẫn từng bước: **[docs/DEPLOY.md](docs/DEPLOY.md)**. Tóm tắt:
 
 ```powershell
 az login
 .\deploy\azure-deploy.ps1 -SubscriptionId <subscription-id> -ResourceGroup rg-chungtu -AdminEmails "admin@congty.vn"
 ```
 
-Script tạo (tên có tiền tố tự sinh, chạy lại an toàn):
+Script tạo toàn bộ hạ tầng (tên có tiền tố tự sinh, chạy lại an toàn):
 
 | Tài nguyên | Ghi chú |
 | --- | --- |
@@ -115,22 +122,81 @@ Script tạo (tên có tiền tố tự sinh, chạy lại an toàn):
 | Storage Account + container `documents` | Riêng tư, tắt shared key, bật soft delete 30 ngày và versioning |
 | Service Bus (Basic) + queue `chungtu-events` | Tắt xác thực bằng key, chỉ dùng managed identity |
 | Azure SQL (serverless, tự tạm dừng sau 60 phút) | Chỉ xác thực Microsoft Entra; người chạy script là quản trị SQL |
-| Key Vault | Lưu `SECRET_KEY` sinh ngẫu nhiên (và secret Entra nếu dùng) |
+| Key Vault | `SECRET_KEY`, `admin-bootstrap-code` sinh ngẫu nhiên (và secret Entra nếu dùng) |
 | Container Apps: web + worker | Web mở HTTPS; worker `python -m app.servicebus_worker` không mở cổng |
-
-Mặc định dùng `AUTH_MODE=password`. Để dùng Microsoft Entra ID: thêm `-AuthMode entra -EntraClientId <client-id> -EntraClientSecret (Read-Host -AsSecureString)`, rồi thêm Redirect URI mà script in ra vào App registration.
 
 Sau khi chạy xong:
 
-1. **Cấp quyền Azure SQL cho managed identity.** Nếu máy có `sqlcmd` (`winget install sqlcmd`), script tự làm. Nếu không, script in ra đoạn T-SQL; chạy đoạn đó trong Azure Portal > SQL database > Query editor, rồi chạy lại script hoặc restart Container App.
-2. **Đăng ký tài khoản quản trị ngay** tại `https://<địa-chỉ>/register` bằng email trong `-AdminEmails`.
+1. **Cấp quyền Azure SQL cho managed identity.** Nếu máy có `sqlcmd`, script tự làm. Nếu không, chạy đoạn T-SQL script in ra trong Azure Portal > SQL database > Query editor, rồi chạy lại script.
+2. **Tạo quản trị viên đầu tiên:** lấy mã bằng `az keyvault secret show --vault-name <tiền-tố>-kv --name admin-bootstrap-code --query value -o tsv`, rồi đăng ký tại `https://<địa-chỉ>/register` bằng email trong `-AdminEmails` kèm mã đó.
 
-Image dùng Debian 12 và đã cài Microsoft ODBC Driver 18 để `pyodbc` kết nối Azure SQL bằng managed identity. Worker Service Bus nhận sự kiện chứng từ và tạo thông báo; thiếu worker thì thông báo không được tạo. Trước production nên kiểm tra thêm backup/restore, xoay vòng secret và đăng nhập đầu-cuối.
+Mặc định dùng `AUTH_MODE=password`. Để dùng Microsoft Entra ID: thêm `-AuthMode entra -EntraClientId <client-id> -EntraClientSecret (Read-Host -AsSecureString)`, rồi thêm Redirect URI script in ra (`https://<địa-chỉ>/auth/callback`) vào App registration dạng single-tenant.
+
+Khi cập nhật phiên bản mới, chạy lại đúng lệnh trên. Ứng dụng tự tạo bảng mới và **tự nâng cấp ràng buộc CHECK** trên Azure SQL khi code thêm trạng thái hoặc hành động mới (ví dụ `WITHDRAWN`), nên không cần sửa database bằng tay.
+
+### Biến cấu hình
+
+Script đã đặt sẵn các biến này. Bảng dùng khi cần cấu hình tay hoặc tìm hiểu.
+
+| Biến | Mục đích |
+| --- | --- |
+| `BACKEND` | `local` (mặc định) hoặc `azure` |
+| `AUTH_MODE` | `password` hoặc `entra` khi chạy cloud; `demo` chỉ dùng local |
+| `SECRET_KEY` | Khóa ký session cookie ngẫu nhiên, tối thiểu 32 ký tự |
+| `ADMIN_EMAILS` | Email quản trị khởi tạo, cách nhau bằng dấu phẩy |
+| `ADMIN_BOOTSTRAP_CODE` | Chỉ cho `AUTH_MODE=password`: mã (tối thiểu 16 ký tự) phải nhập khi đăng ký email quản trị |
+| `TRUST_PROXY` | `1` để tin `X-Forwarded-*` của ingress (IP và https thật); mặc định `1` khi chạy cloud |
+| `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` | App registration Entra (chỉ khi `AUTH_MODE=entra`) |
+| `AZURE_REDIRECT_URI` | URL callback tuyệt đối, ví dụ `https://<host>/auth/callback` |
+| `AZURE_POST_LOGOUT_REDIRECT_URI` | Đường dẫn sau đăng xuất; mặc định `/login` |
+| `AZURE_MANAGED_IDENTITY_CLIENT_ID` | Client ID của managed identity dùng cho Blob và Service Bus |
+| `AZURE_SQL_URL` | SQLAlchemy URL đến Azure SQL (ODBC Driver 18, xác thực managed identity) |
+| `AZURE_STORAGE_ACCOUNT_URL` | `https://<storage>.blob.core.windows.net` |
+| `AZURE_STORAGE_CONTAINER` | Container riêng tư; mặc định `documents` |
+| `AZURE_SERVICEBUS_NAMESPACE` | Namespace, không gồm `.servicebus.windows.net` |
+| `AZURE_SERVICEBUS_QUEUE` | Queue; mặc định `chungtu-events` |
+| `LEVEL2_THRESHOLD` | Hạn mức duyệt cấp 2; mặc định `20000000` |
+| `OVERDUE_DAYS` | Số ngày chờ duyệt bị coi là quá hạn; mặc định `3` |
+
+Khi chạy cloud (`BACKEND` khác `local`), ứng dụng **từ chối khởi động** nếu `SECRET_KEY` chưa đặt hoặc ngắn hơn 32 ký tự, nếu `AUTH_MODE=demo`, hoặc nếu chế độ `password` thiếu `ADMIN_EMAILS` hay `ADMIN_BOOTSTRAP_CODE`.
+
+## Dành cho thành viên mới
+
+**Đọc theo thứ tự:** `CLAUDE.md` (quy ước) → README này → `app/workflow.py` (nghiệp vụ) → `docs/DATABASE.md` → `docs/DEPLOY.md`. Các file trong `.claude/skills/` tóm tắt quy trình duyệt, quy ước test và checklist triển khai.
+
+**Quy ước bắt buộc** (chi tiết trong `CLAUDE.md`):
+- Giao diện, tài liệu, chú thích code và trao đổi dùng tiếng Việt có dấu; tên biến, hàm, lớp giữ tiếng Anh.
+- Giữ nguyên nghiệp vụ hiện có khi sửa giao diện hoặc hạ tầng.
+- Không commit secret. Secret trên Azure nằm trong Key Vault.
+
+**Khi thêm hoặc sửa chức năng:**
+1. Quy tắc nghiệp vụ đặt trong `app/workflow.py` dưới dạng hàm thuần, viết test trong `tests/test_workflow.py` trước.
+2. Route trong `app/routes.py` chỉ gọi workflow và repository. Thay đổi trạng thái luôn đi qua `repo.transition(...)` để có transaction, nhật ký kiểm toán và khóa dòng.
+3. Mọi backend (`local.py`, `azure.py`) phải nhận và trả về cùng dạng dict. Thêm phương thức repository thì thêm cho cả hai.
+4. Thêm trạng thái hoặc hành động mới: cập nhật `STATUS_LABELS` hoặc `ACTION_LABELS`, thêm nhánh người nhận trong `worker.py`, thêm màu `status-<mã>` trong `style.css`. Ràng buộc CHECK của Azure SQL tự cập nhật nhờ `upgrade_check_constraints`.
+5. Chạy `python -m pytest -q` và chỉ báo "xong" khi toàn bộ test qua.
+
+**Lưu ý vận hành:** bộ đếm chống dò mật khẩu nằm trong bộ nhớ từng tiến trình, nên khi chạy nhiều bản giới hạn thực tế là bội số của các con số ở trên. Danh sách và báo cáo đang lọc, tổng hợp bằng Python sau khi tải toàn bộ chứng từ: ổn với dữ liệu nhỏ và vừa, sẽ chậm dần khi số chứng từ lớn (chưa đo ngưỡng cụ thể).
+
+## Việc còn lại
+
+Theo thứ tự đề xuất:
+
+| Việc | Ghi chú |
+| --- | --- |
+| Thông báo qua email | Cần chọn dịch vụ gửi mail, ví dụ Azure Communication Services. Khi có, làm thêm khôi phục mật khẩu tự phục vụ |
+| Quét virus tệp tải lên | Ví dụ Microsoft Defender for Storage. Hiện chỉ kiểm tra đuôi và chữ ký đầu tệp |
+| Lọc, phân trang, tổng hợp bằng SQL | Cần khi dữ liệu lớn |
+| Bộ đếm chống dò mật khẩu dùng chung | Lưu trong database hoặc Redis để chính xác khi chạy nhiều bản |
+| Gắn tài khoản Entra theo `oid` | Cần thêm cột và migration |
+| Di trú dữ liệu từ Google Cloud | Chỉ cần nếu có dữ liệu thật trên GCP; xem mục dưới |
 
 ## Chuyển dữ liệu khỏi Google Cloud
 
-Backend GCP cũ và script triển khai cũ được giữ tạm để không phá hệ thống hiện tại. Dữ liệu không tự động chuyển sang Azure. Trước khi di trú cần xuất Firestore/Cloud Storage, chuyển đổi dữ liệu sang Azure SQL/Blob, đối chiếu số lượng và hash, chạy thử trên bản sao rồi mới lập lịch chuyển đổi. Không xóa tài nguyên Google trước khi xác nhận di trú thành công và có backup phục hồi.
+Backend GCP cũ (`app/backends/gcp.py`) và script `deploy/deploy.sh`, `deploy/cleanup.sh` được giữ tạm để không phá hệ thống cũ. Dữ liệu không tự động chuyển sang Azure. Trước khi di trú cần xuất Firestore và Cloud Storage, chuyển đổi sang Azure SQL và Blob, đối chiếu số lượng và hash, chạy thử trên bản sao rồi mới lập lịch chuyển. Không xóa tài nguyên Google trước khi xác nhận di trú thành công và có bản sao lưu phục hồi.
+
+`scripts/migrate_sql_schema.py` **không** đọc từ Google Cloud: script này chỉ chuyển Azure SQL từ lược đồ JSON cũ sang lược đồ chuẩn hóa (xem [docs/DATABASE.md](docs/DATABASE.md)).
 
 ## Trạng thái
 
-Các chức năng nghiệp vụ hiện có được giữ lại. Backend Azure và xác thực Entra mới cần được kiểm thử trên môi trường có dependency và cấu hình tenant/subscription thật trước production. Script `deploy/azure-deploy.ps1` tạo tài nguyên Azure khi được chạy với tài khoản có quyền trên subscription.
+Toàn bộ test chạy trên máy (không cần cloud) đều qua. Chưa kiểm chứng trên Azure thật: chạy `azure-deploy.ps1` đầu-cuối, đăng nhập Entra, và hành vi khóa dòng khi nhiều người thao tác đồng thời trên Azure SQL. Hãy làm theo checklist trong `docs/DEPLOY.md` sau lần triển khai đầu tiên.

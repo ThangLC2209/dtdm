@@ -9,6 +9,8 @@ description: Quy ước viết và chạy test cho dự án Chứng từ số (F
 - `tests/test_workflow.py`: quy tắc nghiệp vụ thuần trong `app/workflow.py`. Không cần hạ tầng, không gọi mạng. Dùng hằng `NOW`, `THRESHOLD` và các dict người dùng `AN`, `CUONG`, `HOA`, `ADMIN`, `DUNG`.
 - `tests/test_app.py`: kiểm thử HTTP đầu-cuối. Fixture `app` có tham số `local` và `sql`, nên mỗi test chạy hai lần: với kho JSON và với lược đồ SQL chuẩn hóa (`AzureSQLRepo` trên SQLite). Dùng lớp `Browser` để tự gắn CSRF token như biểu mẫu thật.
 - `tests/test_azure.py`: backend Azure. Lược đồ SQL được thử trên SQLite đã bật khóa ngoại; Service Bus dùng mock. Không gọi Azure thật. Dữ liệu test phải hợp lệ với khóa ngoại: tạo người dùng và chứng từ trước (hàm `make_doc`).
+- `tests/test_reports.py`: tổng hợp báo cáo trong `app/reports.py` (hàm thuần).
+- `tests/test_throttle.py`: bộ giới hạn thử sai trong `app/throttle.py`; dùng đồng hồ giả, không `sleep`.
 - `tests/conftest.py`: chỉ thêm thư mục gốc vào `sys.path`. Không thêm logic test vào đây.
 
 ## Quy tắc viết

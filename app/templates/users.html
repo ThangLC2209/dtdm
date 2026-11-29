@@ -67,7 +67,9 @@
             {% for d in DEPARTMENTS %}<option {% if d == u.department %}selected{% endif %}>{{ d }}</option>{% endfor %}
           </select>
         </td>
-        {% if password_mode %}<td>{{ ACCOUNT_STATUS.get(u.status or 'active') }}{% if not u.password_hash %} <small class="muted">(chưa có mật khẩu)</small>{% endif %}</td>{% endif %}
+        {% if password_mode %}<td>{{ ACCOUNT_STATUS.get(u.status or 'active') }}{% if not u.password_hash %} <small class="muted">(chưa có mật khẩu)</small>{% endif %}
+          <input type="password" name="password" form="user-{{ loop.index }}" minlength="8" maxlength="128" autocomplete="new-password" placeholder="Đặt lại mật khẩu (tùy chọn)" aria-label="Mật khẩu mới cho {{ u.email }}">
+        </td>{% endif %}
         <td class="row-actions">
           <form id="user-{{ loop.index }}" method="post" action="{{ url_for('main.users') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -92,7 +94,7 @@
 
 <section class="card narrow">
   <h2>Thêm người dùng</h2>
-  {% if password_mode %}<p class="hint">Ở chế độ mật khẩu, nhân viên nên tự đăng ký tại trang Đăng ký để đặt mật khẩu. Người dùng thêm ở đây chưa có mật khẩu nên chưa đăng nhập được.</p>{% endif %}
+  {% if password_mode %}<p class="hint">Đặt mật khẩu tạm cho người dùng mới rồi báo cho họ qua kênh riêng. Người dùng nên đổi mật khẩu ngay sau lần đăng nhập đầu tiên.</p>{% endif %}
   <form class="form" method="post" action="{{ url_for('main.users') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div class="row">
@@ -107,6 +109,10 @@
         <select name="department">{% for d in DEPARTMENTS %}<option>{{ d }}</option>{% endfor %}</select>
       </label>
     </div>
+    {% if password_mode %}
+    <label>Mật khẩu tạm <input type="password" name="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
+    {% endif %}
+    <input type="hidden" name="action" value="save">
     <div class="actions"><button class="btn btn-primary" type="submit">Thêm</button></div>
   </form>
 </section>

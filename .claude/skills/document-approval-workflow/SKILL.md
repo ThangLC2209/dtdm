@@ -14,6 +14,7 @@ Nguồn chính thức là `app/workflow.py`. Khi có mâu thuẫn, code thắng 
 | `PENDING_L2` | Chờ kế toán trưởng duyệt |
 | `APPROVED` | Đã duyệt |
 | `REJECTED` | Bị từ chối |
+| `WITHDRAWN` | Đã rút lại |
 
 ## Vai trò
 - `employee`: nhân viên. Nộp chứng từ, xem chứng từ của mình, nộp lại khi bị từ chối.
@@ -29,6 +30,7 @@ Nguồn chính thức là `app/workflow.py`. Khi có mâu thuẫn, code thắng 
    - Duyệt và số tiền nhỏ hơn hạn mức: chuyển sang `APPROVED`.
 3. Cấp 2 (`PENDING_L2`): kế toán trưởng duyệt (`APPROVED`) hoặc từ chối (`REJECTED`).
 4. Bị từ chối: chỉ người nộp được nộp lại (`resubmit`).
+5. Rút lại (`withdraw`): chỉ người nộp, chỉ khi đang `PENDING_L1` hoặc `PENDING_L2`; chuyển sang `WITHDRAWN`, lý do không bắt buộc. Sự kiện `document.withdrawn` mang `from_status` để worker báo đúng người đang được giao duyệt. Chứng từ đã rút được nộp lại như chứng từ bị từ chối.
 
 ## Quy tắc bắt buộc
 - Không ai tự duyệt chứng từ của mình (`can_decide` kiểm tra người nộp trước tiên).
