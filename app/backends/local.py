@@ -88,6 +88,12 @@ class LocalRepo:
             return copy.deepcopy(doc)
 
     # ---- nhật ký ----
+    def add_audit(self, audit: dict) -> None:
+        """Ghi một dòng nhật ký độc lập (không kèm thay đổi trạng thái), ví dụ lượt xem trước tệp."""
+        with self._lock:
+            self._db["audit_log"].append(copy.deepcopy(audit))
+            self._save()
+
     def list_audit(self, doc_id: str | None = None, limit: int = 200) -> list[dict]:
         with self._lock:
             rows = copy.deepcopy(self._db["audit_log"])

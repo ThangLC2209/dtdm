@@ -9,6 +9,7 @@ import pytest
 
 from app import create_app
 from app import workflow as wf
+from tests.office import make_docx, make_xlsx
 
 PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
 AN, BINH = "an.nguyen@example.com", "binh.tran@example.com"
@@ -239,26 +240,162 @@ def test_export_xlsx_matches_filters_and_permissions(app):
     assert Browser(app).get("/documents/export.xlsx").status_code == 302  # cần đăng nhập
 
 
-def test_preview_shows_pdf_inline_only_to_allowed_users(app):
+def test_preview_streams_pdf_only_to_allowed_users(app):
     doc_id = doc_id_of(Browser(app, AN).submit())
     response = Browser(app, CUONG).get(f"/documents/{doc_id}/file/1/preview")
     assert response.status_code == 200 and response.data == PDF
     assert response.mimetype == "application/pdf"
     assert "attachment" not in response.headers.get("Content-Disposition", "")
     assert response.headers["X-Frame-Options"] == "SAMEORIGIN"  # chỉ nhúng được trong chính ứng dụng
+    assert response.headers["Cache-Control"] == "private, no-store"  # tệp chứng từ không nằm lại trong bộ nhớ đệm
+    assert "default-src 'none'" in response.headers["Content-Security-Policy"]
     assert Browser(app, BINH).get(f"/documents/{doc_id}/file/1/preview").status_code == 403
     assert Browser(app, AN).get(f"/documents/{doc_id}/file/9/preview").status_code == 404
+    assert Browser(app).get(f"/documents/{doc_id}/file/1/preview").status_code == 302  # cần đăng nhập
     page = Browser(app, CUONG).get(f"/documents/{doc_id}").get_data(as_text=True)
-    assert f'src="/documents/{doc_id}/file/1/preview"' in page
+    assert f'data-src="/documents/{doc_id}/file/1/preview"' in page and 'data-kind="pdf"' in page
     # Trang thường vẫn cấm bị nhúng vào trang khác
     assert Browser(app, CUONG).get(f"/documents/{doc_id}").headers["X-Frame-Options"] == "DENY"
 
 
-def test_docx_is_not_previewed(app):
-    doc_id = doc_id_of(Browser(app, AN).submit(content=b"PK\x03\x04docx", filename="hop-dong.docx"))
-    assert Browser(app, AN).get(f"/documents/{doc_id}/file/1/preview").status_code == 404
+def test_detail_page_loads_viewer_without_inline_script(app):
+    doc_id = doc_id_of(Browser(app, AN).submit())
+    browser = Browser(app, AN)
+    page = browser.get(f"/documents/{doc_id}").get_data(as_text=True)
+    assert '<script type="module" src="/static/viewer.js"></script>' in page
+    assert not re.search(r"<script(?![^>]*\bsrc=)", page)  # CSP chặn script nội tuyến: không được có
+    assert "onclick=" not in page and "onload=" not in page
+    assert browser.get("/static/viewer.js").status_code == 200
+    pdfjs = browser.get("/static/vendor/pdfjs/pdf.min.mjs")
+    assert pdfjs.status_code == 200 and "javascript" in pdfjs.mimetype  # module script cần đúng MIME
+    assert browser.get("/static/vendor/pdfjs/pdf.worker.min.mjs").status_code == 200
+
+
+def test_docx_preview_is_converted_and_sandboxed(app):
+    doc_id = doc_id_of(Browser(app, AN).submit(content=make_docx(), filename="hop-dong.docx"))
+    response = Browser(app, CUONG).get(f"/documents/{doc_id}/file/1/preview")
+    assert response.status_code == 200 and response.mimetype == "text/html"
+    body = response.get_data(as_text=True)
+    assert "Hợp đồng bảo trì số 01" in body and "Ô A1" in body
+    csp = response.headers["Content-Security-Policy"]
+    assert "sandbox" in csp and "default-src 'none'" in csp and "script-src" not in csp
+    assert response.headers["X-Frame-Options"] == "SAMEORIGIN"
+    assert response.headers["Cache-Control"] == "private, no-store"
     page = Browser(app, AN).get(f"/documents/{doc_id}").get_data(as_text=True)
-    assert "không xem trực tiếp được" in page
+    assert 'data-kind="docx"' in page and "Word (DOCX)" in page
+    assert Browser(app, BINH).get(f"/documents/{doc_id}/file/1/preview").status_code == 403
+
+
+def test_xlsx_preview_has_all_visible_sheets(app):
+    doc_id = doc_id_of(Browser(app, AN).submit(content=make_xlsx(), filename="bang-ke.xlsx"))
+    response = Browser(app, CUONG).get(f"/documents/{doc_id}/file/1/preview")
+    body = response.get_data(as_text=True)
+    assert response.status_code == 200 and "Tổng hợp" in body and "Chi tiết" in body
+    assert "Điện tháng 11" in body and "<script" not in body
+    assert 'data-kind="xlsx"' in Browser(app, AN).get(f"/documents/{doc_id}").get_data(as_text=True)
+
+
+def test_image_preview_and_png_signature(app):
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 30
+    doc_id = doc_id_of(Browser(app, AN).submit(content=png, filename="anh.png"))
+    response = Browser(app, CUONG).get(f"/documents/{doc_id}/file/1/preview")
+    assert response.status_code == 200 and response.mimetype == "image/png" and response.data == png
+    assert 'data-kind="image"' in Browser(app, AN).get(f"/documents/{doc_id}").get_data(as_text=True)
+
+
+def test_fake_or_macro_office_files_are_rejected_on_upload(app, repo):
+    an = Browser(app, AN)
+    for content, name, message in [
+        (b"PK\x03\x04docx", "hop-dong.docx", "Tệp bị hỏng"),                      # chữ ký zip nhưng không phải zip
+        (make_xlsx(), "doi-ten.docx", "không đúng định dạng"),                       # bảng tính đổi đuôi thành docx
+        (make_docx(extra={"word/vbaProject.bin": b"x"}), "macro.docx", "macro"),      # mang macro
+    ]:
+        response = an.submit(content=content, filename=name)
+        assert response.status_code == 400 and message in response.get_data(as_text=True)
+    assert repo.list_documents() == []
+
+
+def test_corrupt_stored_office_file_shows_a_friendly_error(app):
+    doc_id = doc_id_of(Browser(app, AN).submit(content=make_docx(), filename="hop-dong.docx"))
+    storage = app.extensions["svc"].storage
+    meta = app.extensions["svc"].repo.get_document(doc_id)["versions"][0]
+    storage.save(meta["object_name"], b"PK\x03\x04corrupt", meta["content_type"])  # hỏng sau khi lưu
+    response = Browser(app, AN).get(f"/documents/{doc_id}/file/1/preview")
+    assert response.status_code == 422 and "Không xem trước được" in response.get_data(as_text=True)
+    assert "sandbox" in response.headers["Content-Security-Policy"]
+
+
+def test_preview_survives_missing_storage_object(app, monkeypatch):
+    doc_id = doc_id_of(Browser(app, AN).submit())
+
+    def missing(name):
+        raise FileNotFoundError(name)
+    monkeypatch.setattr(app.extensions["svc"].storage, "read", missing)
+    response = Browser(app, AN).get(f"/documents/{doc_id}/file/1/preview")
+    assert response.status_code == 502 and "kho lưu trữ" in response.get_data(as_text=True)
+
+
+def test_preview_cannot_cross_documents_by_changing_ids(app):
+    """Đổi id chứng từ hoặc số phiên bản trên URL không đọc được tệp của chứng từ khác."""
+    an, binh = Browser(app, AN), Browser(app, BINH)
+    first = doc_id_of(an.submit(title="Chứng từ của An"))
+    second = doc_id_of(binh.submit(title="Chứng từ của Bình", content=PDF + b"binh", filename="binh.pdf"))
+    assert an.get(f"/documents/{second}/file/1/preview").status_code == 403
+    assert binh.get(f"/documents/{first}/file/1/preview").status_code == 403
+    assert an.get(f"/documents/{first}/file/2/preview").status_code == 404  # phiên bản của chứng từ khác không lộ
+    assert an.get(f"/documents/{first}/file/1/preview").data == PDF
+    assert an.get("/documents/khong-ton-tai/file/1/preview").status_code == 404
+    assert Browser(app, ADMIN).get(f"/documents/{second}/file/1/preview").data.endswith(b"binh")
+
+
+def test_old_versions_can_be_previewed(app):
+    an, cuong = Browser(app, AN), Browser(app, CUONG)
+    doc_id = doc_id_of(an.submit())
+    cuong.post(f"/documents/{doc_id}/decision", {"action": "reject", "comment": "Thiếu dấu"})
+    an.post(f"/documents/{doc_id}/resubmit",
+            {"comment": "Đã sửa", "file": (io.BytesIO(PDF + b"v2"), "hoa-don-v2.pdf")})
+    assert cuong.get(f"/documents/{doc_id}/file/1/preview").data == PDF
+    assert cuong.get(f"/documents/{doc_id}/file/2/preview").data == PDF + b"v2"
+    page = cuong.get(f"/documents/{doc_id}").get_data(as_text=True)        # mặc định phiên bản mới nhất
+    assert 'aria-label="Xem trước phiên bản 1"' in page and "Đang xem" in page
+    assert 'aria-label="Xem trước phiên bản 2"' not in page                  # phiên bản đang xem không có nút
+    old = cuong.get(f"/documents/{doc_id}?v=1").get_data(as_text=True)
+    assert f'data-src="/documents/{doc_id}/file/1/preview"' in old and 'aria-label="Xem trước phiên bản 2"' in old
+
+
+def test_preview_is_written_to_the_audit_log_without_noise(app, repo, monkeypatch):
+    from datetime import datetime, timezone
+    from app import routes
+    doc_id = doc_id_of(Browser(app, AN).submit())
+    cuong = Browser(app, CUONG)
+    now = datetime.now(timezone.utc)
+    for _ in range(3):                                   # nhiều lần tải lại trong cùng khoảng thời gian
+        assert cuong.get(f"/documents/{doc_id}/file/1/preview").status_code == 200
+    views = [h for h in repo.list_audit(doc_id) if h["action"] == "preview"]
+    assert len(views) == 1
+    assert views[0]["actor"] == CUONG and views[0]["comment"] == "Phiên bản 1: hoa-don.pdf"
+    assert views[0]["from_status"] == views[0]["to_status"] == wf.PENDING_L1  # không đổi trạng thái chứng từ
+    monkeypatch.setattr(routes, "utcnow", lambda: now + timedelta(minutes=11))
+    cuong.get(f"/documents/{doc_id}/file/1/preview")      # quá khoảng gộp: ghi dòng mới
+    Browser(app, ADMIN).get(f"/documents/{doc_id}/file/1/preview")  # người khác: ghi riêng
+    assert len([h for h in repo.list_audit(doc_id) if h["action"] == "preview"]) == 3
+    assert repo.get_document(doc_id)["status"] == wf.PENDING_L1
+    # Người không có quyền không để lại dấu vết xem; lượt xem không lẫn vào lịch sử xử lý
+    Browser(app, BINH).get(f"/documents/{doc_id}/file/1/preview")
+    assert len([h for h in repo.list_audit(doc_id) if h["action"] == "preview"]) == 3
+    detail = cuong.get(f"/documents/{doc_id}").get_data(as_text=True)
+    assert "Xem trước</strong>" not in detail
+    assert "Xem trước" in Browser(app, ADMIN).get("/admin/audit").get_data(as_text=True)
+
+
+def test_audit_failure_does_not_block_preview(app, monkeypatch):
+    doc_id = doc_id_of(Browser(app, AN).submit())
+
+    def broken(entry):
+        raise RuntimeError("ghi nhật ký lỗi")
+    monkeypatch.setattr(app.extensions["svc"].repo, "add_audit", broken)
+    response = Browser(app, CUONG).get(f"/documents/{doc_id}/file/1/preview")
+    assert response.status_code == 200 and response.data == PDF
 
 
 def test_dashboard_shows_amounts_chart_and_overdue(app, monkeypatch):

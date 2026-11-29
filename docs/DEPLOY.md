@@ -133,6 +133,15 @@ Sau đó:
   az containerapp logs show --name <tiền-tố>-worker --resource-group rg-chungtu --follow
   ```
 
+### Kiểm tra xem trước tệp
+
+Sau khi có tài khoản, nộp thử một chứng từ PDF, một ảnh, một DOCX và một XLSX rồi mở trang chi tiết:
+
+- Tệp hiện ra trong khung xem, nút phóng to/thu nhỏ và toàn màn hình hoạt động.
+- Trang **Nhật ký** (quản trị viên) có dòng "Xem trước" cho mỗi lượt xem.
+- Container lưu trữ vẫn ở chế độ private: trình duyệt luôn nhận tệp qua ứng dụng (đã kiểm tra quyền xem), không có liên kết công khai tới Blob. Xem trước không cần cấp thêm quyền hay tài nguyên Azure nào; image chứa sẵn pdf.js nên không gọi CDN hay dịch vụ ngoài.
+- Nếu DOCX/XLSX báo "Không xem trước được", tải tệp xuống để kiểm tra; ứng dụng từ chối tệp có macro, cấu trúc quá lớn hoặc hỏng. Lần khởi động đầu sau khi nâng cấp, ứng dụng tự mở rộng ràng buộc CHECK của `audit_log.action` để nhận hành động mới `preview`.
+
 ## Gửi email (tùy chọn)
 
 Bật email thì hệ thống gửi thông báo chứng từ tới đúng người cần xử lý và mở chức năng **Quên mật khẩu** (chế độ `password`). Không bật thì mọi thứ vẫn chạy, chỉ không có email và không có quên mật khẩu.
@@ -183,6 +192,7 @@ Khi code thay đổi, chạy lại lệnh ở Bước 4. Script giữ nguyên d�
 | Có thông báo trong ứng dụng nhưng không có email | Chưa bật email, sai chuỗi kết nối hoặc địa chỉ gửi, hoặc email vào thư rác | Xem mục "Gửi email"; tìm dòng "Không gửi được email" trong log |
 | Không thấy nút "Quên mật khẩu?" | Email chưa bật hoặc `AUTH_MODE` không phải `password` | Bật email như mục "Gửi email" |
 | Ứng dụng không khởi động, log nhắc `PUBLIC_BASE_URL` | Bật email nhưng thiếu địa chỉ https | Chạy lại script với `-PublicBaseUrl https://...` |
+| Khung xem trước báo lỗi hoặc trống với PDF | Trình duyệt chặn tải `pdf.min.mjs` (proxy hoặc CSP tùy chỉnh phía trước ứng dụng), hoặc tệp bị hỏng | Mở công cụ phát triển, tab Network/Console; đảm bảo đường dẫn `/static/vendor/pdfjs/` trả về `text/javascript` |
 | Tên tài nguyên bị trùng | Tên toàn cầu (Storage, ACR, Key Vault) đã có người dùng | Chạy lại với `-Prefix` khác |
 
 ## Chi phí và dọn dẹp

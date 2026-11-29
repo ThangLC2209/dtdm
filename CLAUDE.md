@@ -38,6 +38,8 @@ Triển khai: `deploy/azure-deploy.ps1` (PowerShell, cần `az login`), hướng
 
 **Sự kiện thành thông báo.** `worker.handle_event(repo, event, mailer, base_url)` chọn người nhận (`worker.recipients`) và ghi thông báo với id `"{event_id}__{email}"`, nên giao lại sự kiện không tạo bản sao. `repo.add_notification` trả `True` khi tạo mới; email (`app/mailer.py`, `MAIL_BACKEND` none|console|acs) chỉ gửi cho thông báo mới và lỗi gửi chỉ ghi log. `Services.mailer` là `None` khi tắt email. Local gọi thẳng trong tiến trình; Azure đi qua Service Bus tới tiến trình riêng `python -m app.servicebus_worker`; GCP dùng Pub/Sub push vào `/internal/pubsub` (chỉ mở khi `ENABLE_WORKER`).
 
+**Xem trước tệp** (`routes.preview`, `app/preview.py`, `app/static/viewer.js`): quyền kiểm tra bằng `get_viewable_document`, rồi phiên bản chỉ được tìm trong chính chứng từ đó (không bao giờ dựng đường dẫn Blob từ URL). PDF và ảnh được trả nguyên bản qua ứng dụng và dựng ở trình duyệt (pdf.js trong `static/vendor/pdfjs`, ảnh vẽ lên canvas). DOCX/XLSX được `preview.render_html` chuyển sang HTML (mammoth + nh3 cho DOCX, openpyxl chế độ chỉ đọc cho XLSX) và phục vụ với CSP `sandbox; default-src 'none'`, nhúng vào iframe `sandbox=""`. `preview.validate_upload` kiểm tra cấu trúc gói Office và từ chối macro khi tải lên. Mỗi lượt xem ghi một dòng kiểm toán `preview` qua `repo.add_audit` (gộp trong 10 phút, lỗi ghi chỉ log); dòng này bị lọc khỏi lịch sử xử lý ở trang chi tiết. CSP của trang chỉ cho script cùng nguồn nên trình xem là tệp tĩnh riêng, không có script nội tuyến.
+
 **Azure SQL** (`backends/azure.py`, thiết kế trong `docs/DATABASE.md`): lược đồ chuẩn hóa, repository tự ghép lại dict. `transition` chỉ chèn phần tử mới ở cuối `versions`/`approvals`. Ràng buộc `CHECK` sinh từ `wf.STATUS_LABELS`/`wf.ACTION_LABELS`, và `upgrade_check_constraints` thay ràng buộc cũ khi khởi động. SQLAlchemy bỏ qua `with_for_update()` trên SQL Server, nên khóa dòng dùng gợi ý bảng (`documents_lock_query`, `counter_lock_query`). Khởi động sẽ từ chối nếu phát hiện lược đồ JSON cũ (cột `payload`); khi đó cần chạy `scripts/migrate_sql_schema.py`.
 
 **Xác thực và bảo mật** (`auth.py`, `routes.py`, `config.py`):
@@ -49,10 +51,11 @@ Triển khai: `deploy/azure-deploy.ps1` (PowerShell, cần `az login`), hướng
 
 ## Khi thêm trạng thái hoặc hành động mới
 
-Cập nhật `STATUS_LABELS`/`ACTION_LABELS` trong `workflow.py`, thêm nhánh người nhận và nội dung trong `worker.py`, thêm class `status-<mã viết thường>` và `stat-<mã>` trong `app/static/style.css`, và kiểm tra số cột lưới `.stats` (dashboard hiển thị một ô cho mỗi trạng thái, hiện 4 cột). Thêm tiêu đề cột ngắn cho trạng thái mới trong `short_status` của `app/templates/reports.html` (thiếu thì bảng dùng tên đầy đủ và tràn ngang). Nhớ thêm `can_<hành động>` vào quyền kiểm tra phía máy chủ.
+Cập nhật `STATUS_LABELS`/`ACTION_LABELS` trong `workflow.py`, thêm nhánh người nhận và nội dung trong `worker.py`, thêm class `status-<mã viết thường>` và `stat-<mã>` trong `app/static/style.css`, và kiểm tra số cột lưới `.stats` (dashboard hiển thị một ô cho mỗi trạng thái, hiện 4 cột). Thêm tiêu đề cột ngắn cho trạng thái mới trong `short_status` của `app/templates/reports.html` (thiếu thì bảng dùng tên đầy đủ và tràn ngang). Nhớ thêm `can_<hành động>` vào quyền kiểm tra phía máy chủ. Hành động chỉ để kiểm toán (như `preview`) phải bị lọc khỏi `history` trong `document_detail`.
 
 ## Test
 
 - Fixture `app` trong `tests/test_app.py` có tham số `local` và `sql`: mỗi test HTTP chạy với `LocalRepo` và với `AzureSQLRepo` trên SQLite (đã bật khóa ngoại). Lớp `Browser` tự gắn CSRF token; `pw_app` là app ở chế độ mật khẩu.
+- `tests/office.py` dựng DOCX/XLSX nhỏ (kể cả bản mang macro, ảnh SVG, liên kết `javascript:`) cho test xem trước; test chuyển đổi thuần nằm ở `tests/test_preview.py`.
 - Cấu hình test truyền qua `create_app(overrides)`. Test thay `app.extensions["svc"].mailer` bằng `FakeMailer` (trong `tests/test_app.py`) để kiểm tra email. Throttle có thuộc tính `clock` để test thay bằng đồng hồ giả, không dùng `sleep`.
 - Logic nghiệp vụ mới viết test thuần trong `tests/test_workflow.py` trước. Quy ước chi tiết ở skill `.claude/skills/test-conventions/SKILL.md`; quy trình duyệt ở `document-approval-workflow`; checklist triển khai ở `azure-deploy-checklist`.

@@ -6,6 +6,11 @@ azure-identity>=1.17,<2
 azure-storage-blob>=12.20,<13
 azure-servicebus>=7.12,<8
 azure-communication-email>=1.0,<2
+# Xem trước DOCX/XLSX: chuyển sang HTML an toàn ngay trên máy chủ
+mammoth>=1.8,<2
+openpyxl>=3.1,<4
+defusedxml>=0.7,<1
+nh3>=0.2.18,<1
 pyodbc>=5.1,<6
 # Các gói Google chỉ cần khi dùng backend GCP cũ.
 google-cloud-firestore>=2.16,<3

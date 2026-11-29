@@ -96,6 +96,9 @@ class FirestoreRepo:
         return _run(self.db.transaction())
 
     # ---- nhật ký ----
+    def add_audit(self, audit: dict) -> None:
+        self.db.collection("audit_log").document(audit["id"]).set(audit)
+
     def list_audit(self, doc_id: str | None = None, limit: int = 200) -> list[dict]:
         col = self.db.collection("audit_log")
         if doc_id:

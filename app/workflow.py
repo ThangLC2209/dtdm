@@ -49,6 +49,8 @@ ACTION_LABELS = {
     "resubmit": "Nộp lại",
     "withdraw": "Rút lại",
     "cancel": "Hủy",
+    # Chỉ ghi nhật ký kiểm toán, không đổi trạng thái chứng từ và không hiện trong lịch sử xử lý
+    "preview": "Xem trước",
 }
 
 
@@ -110,6 +112,12 @@ def _audit(doc: dict, user: dict, action: str, from_status: str | None, to_statu
         "to_status": to_status,
         "comment": comment,
     }
+
+
+def preview_audit(doc: dict, user: dict, version: dict, now: str) -> dict:
+    """Bản ghi kiểm toán cho lượt xem trước tệp; trạng thái chứng từ giữ nguyên."""
+    comment = f"Phiên bản {version['version']}: {version['filename']}"[:1000]
+    return _audit(doc, user, "preview", doc["status"], doc["status"], comment, now)
 
 
 def _event(event_type: str, doc: dict, user: dict, status: str, comment: str, now: str) -> dict:

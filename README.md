@@ -7,12 +7,18 @@
 ## Chức năng
 
 **Chứng từ**
-- Nộp chứng từ kèm tệp PDF, PNG, JPG, DOCX hoặc XLSX (tối đa 10 MB). Hệ thống kiểm tra đuôi tệp và chữ ký đầu tệp, lưu từng phiên bản kèm mã SHA-256.
+- Nộp chứng từ kèm tệp PDF, PNG, JPG, DOCX hoặc XLSX (tối đa 10 MB). Hệ thống kiểm tra đuôi tệp, chữ ký đầu tệp và cấu trúc bên trong DOCX/XLSX (phải là gói Office thật, không mang macro), lưu từng phiên bản kèm mã SHA-256.
 - Duyệt hai cấp theo vai trò và hạn mức: trưởng bộ phận duyệt cấp 1, chứng từ từ `LEVEL2_THRESHOLD` (mặc định 20.000.000 đồng) trở lên cần kế toán trưởng duyệt cấp 2. Không ai tự duyệt chứng từ của mình; từ chối phải có lý do.
 - **Rút lại** chứng từ đang chờ duyệt (chỉ người nộp). Người đang được giao duyệt nhận thông báo.
 - **Nộp lại** phiên bản tệp mới sau khi bị từ chối hoặc đã rút lại; quy trình duyệt bắt đầu lại.
 - **Hủy** chứng từ bị từ chối hoặc đã rút lại khi không nộp lại nữa (chỉ người nộp, bắt buộc nêu lý do, không hoàn tác). Chứng từ **không bị xóa**: vẫn nằm trong danh sách, báo cáo và nhật ký để đối chiếu. Chứng từ đang chờ duyệt phải rút lại trước rồi mới hủy được; chứng từ đã duyệt không rút và không hủy được.
-- Xem trước PDF và ảnh ngay trong trang chi tiết; tải được mọi phiên bản cũ.
+- **Xem trước tệp** ngay trong trang chi tiết, không cần tải về (người duyệt đọc rồi duyệt hoặc từ chối tại chỗ). Mỗi phiên bản có nút "Xem trước" riêng cạnh nút "Tải".
+  - **PDF:** dựng bằng pdf.js (kèm trong `app/static/vendor/pdfjs`), cuộn liên tục, chuyển trang, nhập số trang, phóng to/thu nhỏ, xoay.
+  - **PNG, JPG:** phóng to, thu nhỏ, xoay 90°.
+  - **DOCX:** máy chủ chuyển sang HTML (văn bản, bảng, ảnh PNG/JPEG/GIF/BMP nhúng sẵn) rồi hiển thị trong khung `sandbox`; có phóng to/thu nhỏ. Giữ cấu trúc nội dung, không giữ nguyên bố cục từng trang như Word.
+  - **XLSX:** mọi trang tính hiển thị dưới dạng tab (chuyển sheet không cần script), cuộn ngang và dọc, tối đa 500 dòng × 50 cột mỗi sheet và 20 sheet; giá trị lưu sẵn trong tệp, không tính lại công thức.
+  - Có toàn màn hình, trạng thái đang tải, thông báo lỗi kèm nút "Thử lại" và "Tải xuống"; dùng được trên máy tính, máy tính bảng và điện thoại. Định dạng không hỗ trợ chỉ có nút tải xuống.
+  - Mỗi lượt xem trước được ghi vào nhật ký kiểm toán (hành động "Xem trước"; cùng người, cùng phiên bản trong 10 phút chỉ ghi một dòng) và không lẫn vào lịch sử xử lý của chứng từ.
 
 **Tra cứu và báo cáo**
 - Danh sách: tìm theo số, tiêu đề, người nộp; lọc theo trạng thái, loại, khoảng ngày, khoảng số tiền; sắp xếp; phân trang; **xuất Excel** đúng danh sách đang lọc.
@@ -55,12 +61,13 @@ app/
   reports.py                Tổng hợp báo cáo theo bộ phận và tháng (hàm thuần)
   throttle.py               Giới hạn số lần thử sai theo cửa sổ trượt
   mailer.py                 Gửi email: none | console (local) | acs (Azure Communication Services)
+  preview.py                Kiểm tra gói DOCX/XLSX và chuyển sang HTML an toàn để xem trước (hàm thuần)
   xlsx.py                   Sinh tệp Excel không cần thư viện ngoài
   backends/
     local.py                JSON + thư mục tệp (phát triển, test)
     azure.py                Azure SQL (lược đồ chuẩn hóa), Blob Storage, Service Bus
     gcp.py                  Firestore, Cloud Storage, Pub/Sub (bản cũ, giữ để tham khảo)
-  templates/, static/       Giao diện tiếng Việt
+  templates/, static/       Giao diện tiếng Việt; static/viewer.js là trình xem trước, static/vendor/pdfjs là pdf.js
 tests/                      pytest: workflow, HTTP, backend Azure, báo cáo, giới hạn thử sai
 scripts/                    seed_demo.py (dữ liệu mẫu), migrate_sql_schema.py (đổi lược đồ SQL cũ)
 deploy/azure-deploy.ps1     Script triển khai Azure (xem docs/DEPLOY.md)
@@ -184,7 +191,7 @@ Khi chạy cloud (`BACKEND` khác `local`), ứng dụng **từ chối khởi đ
 1. Quy tắc nghiệp vụ đặt trong `app/workflow.py` dưới dạng hàm thuần, viết test trong `tests/test_workflow.py` trước.
 2. Route trong `app/routes.py` chỉ gọi workflow và repository. Thay đổi trạng thái luôn đi qua `repo.transition(...)` để có transaction, nhật ký kiểm toán và khóa dòng.
 3. Mọi backend (`local.py`, `azure.py`) phải nhận và trả về cùng dạng dict. Thêm phương thức repository thì thêm cho cả hai.
-4. Thêm trạng thái hoặc hành động mới: cập nhật `STATUS_LABELS` hoặc `ACTION_LABELS`, thêm nhánh người nhận trong `worker.py`, thêm màu `status-<mã>` trong `style.css`. Ràng buộc CHECK của Azure SQL tự cập nhật nhờ `upgrade_check_constraints`.
+4. Thêm trạng thái hoặc hành động mới (nhớ kiểm tra nơi hiển thị `ACTION_LABELS`, ví dụ hành động `preview` bị lọc khỏi lịch sử xử lý): cập nhật `STATUS_LABELS` hoặc `ACTION_LABELS`, thêm nhánh người nhận trong `worker.py`, thêm màu `status-<mã>` trong `style.css`. Ràng buộc CHECK của Azure SQL tự cập nhật nhờ `upgrade_check_constraints`.
 5. Chạy `python -m pytest -q` và chỉ báo "xong" khi toàn bộ test qua.
 
 **Lưu ý vận hành:** email gửi theo kiểu "gửi rồi bỏ qua": hệ thống chỉ gửi yêu cầu tới ACS, không biết email có tới hộp thư hay không, và lỗi gửi chỉ ghi log (thông báo trong ứng dụng vẫn lưu). Liên kết đặt lại mật khẩu không đăng xuất các phiên đang mở của tài khoản (phiên lưu trong cookie, chưa có kho phiên phía máy chủ). Người dùng chưa có tùy chọn tắt email thông báo.  bộ đếm chống dò mật khẩu nằm trong bộ nhớ từng tiến trình, nên khi chạy nhiều bản giới hạn thực tế là bội số của các con số ở trên. Danh sách và báo cáo đang lọc, tổng hợp bằng Python sau khi tải toàn bộ chứng từ: ổn với dữ liệu nhỏ và vừa, sẽ chậm dần khi số chứng từ lớn (chưa đo ngưỡng cụ thể).
@@ -196,7 +203,9 @@ Theo thứ tự đề xuất:
 | Việc | Ghi chú |
 | --- | --- |
 | Xuất CSV | Hiện chỉ xuất Excel (danh sách chứng từ và báo cáo năm) |
-| Xem trước DOCX và XLSX | Hiện chỉ xem trước PDF, PNG, JPG; hai loại còn lại chỉ tải về. Cần chuyển đổi phía máy chủ |
+| Xem trước giữ nguyên bố cục DOCX, hiển thị định dạng và công thức XLSX | Hiện DOCX chỉ giữ nội dung và bảng, XLSX chỉ hiện giá trị. Bản gốc `.doc`, `.xls` chưa được nhận. Cần dịch vụ chuyển đổi riêng nếu muốn giống Word/Excel |
+| Ghi nhật ký kiểm toán khi tải xuống | Hiện chỉ lượt xem trước được ghi vào nhật ký kiểm toán; tải xuống mới ghi log ứng dụng |
+| Lọc nhật ký theo loại thao tác | Trang Nhật ký giới hạn 200 dòng gần nhất và có cả lượt xem trước, nên nhiều lượt xem sẽ đẩy các thao tác xử lý cũ ra khỏi trang |
 | Hộp xác nhận trước khi hủy chứng từ | CSP chặn mã chạy trong trang, nên cần thêm một tệp JavaScript riêng trong `app/static/` |
 | Admin hủy chứng từ bị bỏ quên | Hiện chỉ người nộp hủy được; cho admin hủy là thay đổi quy tắc nghiệp vụ cần chốt trước |
 | Tùy chọn tắt email thông báo | Người dùng chưa tự tắt được; cần thêm cột cấu hình theo người dùng |
@@ -214,4 +223,4 @@ Backend GCP cũ (`app/backends/gcp.py`) và script `deploy/deploy.sh`, `deploy/c
 
 ## Trạng thái
 
-Toàn bộ test chạy trên máy (không cần cloud) đều qua. Chưa kiểm chứng trên Azure thật: chạy `azure-deploy.ps1` đầu-cuối, đăng nhập Entra, gửi email thật qua Azure Communication Services, và hành vi khóa dòng khi nhiều người thao tác đồng thời trên Azure SQL. Bản xem trước PDF mới được kiểm tra bằng test phía máy chủ, chưa xác nhận trên trình duyệt có bộ xem PDF. Hãy làm theo checklist trong `docs/DEPLOY.md` sau lần triển khai đầu tiên.
+Toàn bộ test chạy trên máy (không cần cloud) đều qua. Chưa kiểm chứng trên Azure thật: chạy `azure-deploy.ps1` đầu-cuối, đăng nhập Entra, gửi email thật qua Azure Communication Services, và hành vi khóa dòng khi nhiều người thao tác đồng thời trên Azure SQL. Xem trước PDF, PNG, JPG, DOCX, XLSX đã được kiểm tra trên Chromium không giao diện (thu phóng, xoay, chuyển trang và sheet, toàn màn hình, các phiên bản, quyền truy cập, màn hình máy tính/tablet/điện thoại); chưa thử trên Firefox, Safari hay Azure Blob thật. Bộ đệm phông CJK của pdf.js và ảnh JPEG2000 trong PDF chưa được bật. Hãy làm theo checklist trong `docs/DEPLOY.md` sau lần triển khai đầu tiên.

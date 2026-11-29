@@ -165,3 +165,12 @@ def test_cancelled_document_is_final():
     with pytest.raises(wf.WorkflowError):
         wf.resubmit(doc, AN, {"filename": "v2.pdf"}, "", NOW)
     assert wf.can_view(AN, doc) and wf.can_view(ADMIN, doc)  # vẫn xem được để đối chiếu
+
+
+@pytest.mark.parametrize("status", [wf.PENDING_L1, wf.APPROVED, wf.REJECTED, wf.CANCELLED])
+def test_preview_audit_never_changes_the_document_status(status):
+    doc = make_doc(status=status)
+    entry = wf.preview_audit(doc, CUONG, {"version": 2, "filename": "hoa-don.pdf"}, NOW)
+    assert entry["action"] == "preview" and entry["actor"] == CUONG["email"] and entry["at"] == NOW
+    assert entry["from_status"] == entry["to_status"] == status
+    assert entry["comment"] == "Phiên bản 2: hoa-don.pdf" and "preview" in wf.ACTION_LABELS

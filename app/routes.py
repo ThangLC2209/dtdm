@@ -11,11 +11,11 @@ import secrets
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
-from flask import (Blueprint, abort, current_app, flash, g, redirect, render_template, request,
-                   send_file, session, url_for)
+from flask import (Blueprint, Response, abort, current_app, flash, g, redirect, render_template,
+                   request, send_file, session, url_for)
 from werkzeug.utils import secure_filename
 
-from . import auth, reports, worker
+from . import auth, preview as previews, reports, worker
 from . import workflow as wf
 from .config import MIN_BOOTSTRAP_CODE_LENGTH
 from .services import log, now_iso, to_iso
@@ -33,8 +33,8 @@ SORT_KEYS = {
     "created_at": lambda d: d["created_at"],
     "updated_at": lambda d: d["updated_at"],
 }
-# Chỉ những định dạng trình duyệt hiển thị an toàn mới được xem trực tiếp
-PREVIEW_TYPES = {"application/pdf", "image/png", "image/jpeg"}
+# Cùng người xem, cùng phiên bản trong khoảng này chỉ ghi một dòng kiểm toán (tránh tràn nhật ký)
+PREVIEW_AUDIT_WINDOW = timedelta(minutes=10)
 PENDING = (wf.PENDING_L1, wf.PENDING_L2)
 
 bp = Blueprint("main", __name__)
@@ -257,6 +257,7 @@ def read_upload(doc_id: str) -> dict:
         raise ValueError("Tệp rỗng.")
     if not data.startswith(magic):
         raise ValueError("Nội dung tệp không khớp với phần mở rộng.")
+    previews.validate_upload(ext, data)  # DOCX/XLSX phải là gói Office thật, không macro
     stem = secure_filename(os.path.splitext(upload.filename)[0]) or "chungtu"
     object_name = f"documents/{doc_id}/{uuid.uuid4().hex}/{stem}{ext}"
     svc().storage.save(object_name, data, content_type)
@@ -717,12 +718,16 @@ def document_detail(doc_id):
     except ValueError:
         wanted = latest["version"]
     current = next((v for v in doc["versions"] if v["version"] == wanted), latest)
-    return render_template("detail.html", doc=doc, history=svc().repo.list_audit(doc_id),
+    kinds = {v["version"]: previews.kind_for(v["content_type"]) for v in doc["versions"]}
+    # Lượt xem trước chỉ nằm trong nhật ký kiểm toán, không hiện trong lịch sử xử lý
+    history = [h for h in svc().repo.list_audit(doc_id) if h["action"] != "preview"]
+    return render_template("detail.html", doc=doc, history=history,
                            can_decide=wf.can_decide(g.user, doc),
                            can_resubmit=wf.can_resubmit(g.user, doc),
                            can_withdraw=wf.can_withdraw(g.user, doc),
                            can_cancel=wf.can_cancel(g.user, doc),
-                           current=current, previewable=current["content_type"] in PREVIEW_TYPES,
+                           current=current, kinds=kinds, preview_kind=kinds[current["version"]],
+                           KIND_LABELS=previews.KIND_LABELS,
                            waiting=waiting_days(doc, utcnow()) if doc["status"] in PENDING else None)
 
 
@@ -853,22 +858,71 @@ def download(doc_id, version):
                      download_name=meta["filename"])
 
 
+def record_preview(doc: dict, meta: dict) -> None:
+    """Ghi kiểm toán lượt xem trước. Lỗi ghi chỉ được log để không chặn người duyệt đọc chứng từ."""
+    try:
+        now = utcnow()
+        entry = wf.preview_audit(doc, g.user, meta, to_iso(now))
+        since = to_iso(now - PREVIEW_AUDIT_WINDOW)
+        if any(h["action"] == "preview" and h["actor"] == g.user["email"]
+               and h["comment"] == entry["comment"] and h["at"] >= since
+               for h in svc().repo.list_audit(doc["id"])):
+            return
+        svc().repo.add_audit(entry)
+    except Exception as exc:
+        log("ERROR", "Không ghi được nhật ký xem trước", doc_id=doc["id"], error=str(exc))
+
+
+def preview_headers(response, sandboxed_html: bool = False):
+    """Tệp xem trước không được lưu đệm, không đoán kiểu nội dung và chỉ nhúng được trong ứng dụng."""
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    response.headers["Cache-Control"] = "private, no-store"
+    if sandboxed_html:
+        # Trang chuyển đổi: không script, không tài nguyên ngoài; chỉ style nội tuyến và ảnh nhúng
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox; frame-ancestors 'self'")
+    else:
+        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'self'"
+    return response
+
+
 @bp.get("/documents/<doc_id>/file/<int:version>/preview")
 @auth.login_required
 def preview(doc_id, version):
-    """Hiển thị PDF/ảnh ngay trong trang chi tiết (khung iframe cùng nguồn)."""
+    """Nội dung xem trước của một phiên bản tệp.
+
+    PDF và ảnh được trả nguyên bản (trình xem phía trình duyệt dựng lại); DOCX và XLSX được chuyển
+    thành trang HTML đã lọc, chạy trong khung `sandbox`. Tệp gốc không bị thay đổi.
+    Quyền xem được kiểm tra theo chứng từ, rồi phiên bản chỉ được tìm trong chính chứng từ đó,
+    nên đổi id hoặc số phiên bản trên URL không đọc được tệp của chứng từ khác.
+    """
     doc = get_viewable_document(doc_id)
     meta = next((v for v in doc["versions"] if v["version"] == version), None)
-    if meta is None or meta["content_type"] not in PREVIEW_TYPES:
+    kind = previews.kind_for(meta["content_type"]) if meta else None
+    if meta is None or kind is None:
         abort(404)
-    data = svc().storage.read(meta["object_name"])
-    response = send_file(io.BytesIO(data), mimetype=meta["content_type"], as_attachment=False,
-                         download_name=meta["filename"])
-    # Chỉ trang của chính ứng dụng được nhúng tệp này; các trang khác vẫn bị chặn
-    response.headers["X-Frame-Options"] = "SAMEORIGIN"
-    response.headers["Content-Security-Policy"] = "frame-ancestors 'self'"
-    response.headers["Cache-Control"] = "private, max-age=300"
-    return response
+    try:
+        data = svc().storage.read(meta["object_name"])
+    except Exception as exc:
+        log("ERROR", "Không đọc được tệp xem trước", doc_id=doc_id, version=version, error=str(exc))
+        return Response("Không đọc được tệp từ kho lưu trữ.", 502, mimetype="text/plain")
+    record_preview(doc, meta)
+    log("INFO", "Xem trước tệp chứng từ", doc_id=doc_id, version=version, kind=kind,
+        actor=g.user["email"])
+    if kind in ("pdf", "image"):
+        response = send_file(io.BytesIO(data), mimetype=meta["content_type"], as_attachment=False,
+                             download_name=meta["filename"])
+        return preview_headers(response)
+    status = 200
+    try:
+        page = previews.render_html(kind, data)
+    except previews.PreviewError as exc:
+        page, status = previews.error_page(str(exc)), 422
+    except Exception as exc:  # thư viện đọc tệp ném lỗi bất ngờ: coi là tệp không đọc được
+        log("ERROR", "Chuyển đổi xem trước thất bại", doc_id=doc_id, version=version, error=str(exc))
+        page, status = previews.error_page("Không đọc được nội dung tệp này."), 422
+    response = Response(page, status=status, mimetype="text/html")
+    return preview_headers(response, sandboxed_html=True)
 
 
 # --------------------------------------------------------------------------- thông báo

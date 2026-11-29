@@ -8,6 +8,7 @@ description: Quy ước viết và chạy test cho dự án Chứng từ số (F
 ## Cấu trúc
 - `tests/test_workflow.py`: quy tắc nghiệp vụ thuần trong `app/workflow.py`. Không cần hạ tầng, không gọi mạng. Dùng hằng `NOW`, `THRESHOLD` và các dict người dùng `AN`, `CUONG`, `HOA`, `ADMIN`, `DUNG`.
 - `tests/test_app.py`: kiểm thử HTTP đầu-cuối. Fixture `app` có tham số `local` và `sql`, nên mỗi test chạy hai lần: với kho JSON và với lược đồ SQL chuẩn hóa (`AzureSQLRepo` trên SQLite). Dùng lớp `Browser` để tự gắn CSRF token như biểu mẫu thật.
+- `tests/test_preview.py` và `tests/office.py`: chuyển đổi và kiểm tra gói DOCX/XLSX cho chức năng xem trước. `office.py` dựng tệp Office nhỏ tại chỗ (có thể gắn macro, ảnh SVG, liên kết `javascript:`) nên không cần tệp mẫu hay thư viện soạn thảo Word. Chuỗi bytes trong test chỉ được chứa ký tự ASCII.
 - `tests/test_azure.py`: backend Azure. Lược đồ SQL được thử trên SQLite đã bật khóa ngoại; Service Bus dùng mock. Không gọi Azure thật. Dữ liệu test phải hợp lệ với khóa ngoại: tạo người dùng và chứng từ trước (hàm `make_doc`).
 - `tests/test_reports.py`: tổng hợp báo cáo trong `app/reports.py` (hàm thuần).
 - Email: test thay `svc.mailer` bằng `FakeMailer` (ghi lại thay vì gửi); kiểm tra gửi một lần cho mỗi sự kiện, lỗi gửi không làm hỏng thao tác, liên kết đặt lại mật khẩu dùng một lần và hết hạn (giả `routes.utcnow`). Không gọi ACS thật.
