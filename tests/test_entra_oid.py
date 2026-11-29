@@ -131,11 +131,11 @@ def test_upgrade_adds_the_column_and_index_to_an_existing_database(tmp_path):
                           "approved_at DATETIME)"))
         conn.execute(text("INSERT INTO users (email, name, role, department) VALUES ('a@x.vn', 'A', 'employee', 'Kỹ thuật')"))
     with engine.begin() as conn:
-        assert azure.upgrade_users_oid(conn) is True
+        assert azure.upgrade_users_columns(conn) == ["oid", "email_notifications"]
     with engine.begin() as conn:
-        assert azure.upgrade_users_oid(conn) is False           # chạy lại không đổi gì
+        assert azure.upgrade_users_columns(conn) == []          # chạy lại không đổi gì
     inspector = inspect(engine)
-    assert "oid" in {c["name"] for c in inspector.get_columns("users")}
+    assert {"oid", "email_notifications"} <= {c["name"] for c in inspector.get_columns("users")}
     assert any(ix["name"] == "ux_users_oid" and ix["unique"] for ix in inspector.get_indexes("users"))
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT email, oid FROM users")).all() == [("a@x.vn", None)]  # dữ liệu cũ còn nguyên
+        assert conn.execute(text("SELECT email, oid, email_notifications FROM users")).all() == [("a@x.vn", None, None)]  # dữ liệu cũ còn nguyên

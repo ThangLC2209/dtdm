@@ -10,7 +10,7 @@ from .accounting import amount_in_words
 from .config import load_config, validate_config
 from .routes import bp
 from .services import build_services
-from .throttle import Throttle
+from .throttle import make_throttle
 
 VN_TZ = timezone(timedelta(hours=7))
 
@@ -40,15 +40,16 @@ def create_app(overrides: dict | None = None) -> Flask:
     if app.config["TRUST_PROXY"]:
         # Sau ingress của Container Apps: lấy IP máy khách và giao thức https từ X-Forwarded-*
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
-    # Giới hạn thử sai theo cửa sổ trượt (xem app/throttle.py)
-    app.extensions["throttles"] = {
-        "login_email": Throttle(limit=10, window_seconds=15 * 60),
-        "login_ip": Throttle(limit=30, window_seconds=15 * 60),
-        "register_ip": Throttle(limit=10, window_seconds=60 * 60),
-        "forgot_ip": Throttle(limit=10, window_seconds=60 * 60),
-        "forgot_email": Throttle(limit=3, window_seconds=60 * 60),
-    }
     app.extensions["svc"] = build_services(app.config)
+    # Giới hạn thử sai theo cửa sổ trượt; dùng chung giữa các replica khi repository là SQL (xem app/throttle.py)
+    repo = app.extensions["svc"].repo
+    app.extensions["throttles"] = {
+        "login_email": make_throttle(repo, "login_email", 10, 15 * 60),
+        "login_ip": make_throttle(repo, "login_ip", 30, 15 * 60),
+        "register_ip": make_throttle(repo, "register_ip", 10, 60 * 60),
+        "forgot_ip": make_throttle(repo, "forgot_ip", 10, 60 * 60),
+        "forgot_email": make_throttle(repo, "forgot_email", 3, 60 * 60),
+    }
     app.jinja_env.filters.update(money=format_money, vntime=format_time, filesize=format_size,
                                  money_words=amount_in_words)
     app.register_blueprint(bp)

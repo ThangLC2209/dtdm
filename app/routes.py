@@ -124,6 +124,7 @@ def inject_globals():
         "ACTION_LABELS": wf.ACTION_LABELS,
         "auth_mode": current_app.config["AUTH_MODE"],
         "password_reset_enabled": password_reset_enabled(),
+        "email_enabled": svc().mailer is not None,
         "threshold": current_app.config["LEVEL2_THRESHOLD"],
     }
 
@@ -441,7 +442,7 @@ def notify_admins_of_registration(form: dict) -> None:
             continue
         repo.add_notification({"id": f"registration__{form['email']}__{admin['email']}", "to": admin["email"],
                                "doc_id": None, "code": "", "message": message, "at": now_iso(), "read": False})
-        if mailer is None:
+        if mailer is None or not worker.wants_email(admin):
             continue
         try:
             mailer.send(admin["email"], "[Chứng từ số] Có nhân viên mới đăng ký chờ duyệt", body)
@@ -1141,6 +1142,25 @@ def export_report_csv():
     year, headers, rows = report_table()
     log("INFO", "Xuất báo cáo ra CSV", year=year, actor=g.user["email"])
     return csv_response(headers, rows, f"bao-cao-{year}.csv")
+
+
+@bp.route("/account", methods=["GET", "POST"])
+@auth.login_required
+def account():
+    """Cài đặt cá nhân: bật/tắt email thông báo. Thông báo trong ứng dụng (chuông) luôn có.
+
+    Email đặt lại mật khẩu là yêu cầu của chính người dùng nên không bị tắt bởi lựa chọn này.
+    """
+    if svc().mailer is None:
+        abort(404)  # hệ thống không gửi email thì không có gì để cài đặt
+    if request.method == "POST":
+        enabled = request.form.get("email_notifications") == "on"
+        svc().repo.upsert_user({**g.user, "email_notifications": enabled})
+        log("INFO", "Đổi cài đặt email thông báo", email=g.user["email"], enabled=enabled)
+        flash("Đã bật email thông báo." if enabled else "Đã tắt email thông báo. Thông báo trong ứng dụng vẫn hiện như cũ.",
+              "success")
+        return redirect(url_for("main.account"))
+    return render_template("account.html", email_notifications=worker.wants_email(g.user))
 
 
 @bp.route("/account/password", methods=["GET", "POST"])

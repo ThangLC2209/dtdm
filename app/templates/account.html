@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Cài đặt · Chứng từ số{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Cài đặt tài khoản</h1></div>
+<section class="card narrow">
+  <h2>Email thông báo</h2>
+  <p class="muted">Khi bật, bạn nhận email mỗi khi có chứng từ cần bạn xử lý hoặc chứng từ của bạn có kết quả. Tắt email không làm mất thông báo: chúng vẫn hiện ở mục <a href="{{ url_for('main.notifications') }}">Thông báo</a> trong ứng dụng.</p>
+  <form class="form" method="post" action="{{ url_for('main.account') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label class="check"><input type="checkbox" name="email_notifications" value="on" {% if email_notifications %}checked{% endif %}> Gửi email thông báo tới {{ user.email }}</label>
+    <p class="hint">Email đặt lại mật khẩu do chính bạn yêu cầu vẫn được gửi, không phụ thuộc lựa chọn này.</p>
+    <div class="actions"><button class="btn btn-primary" type="submit">Lưu</button></div>
+  </form>
+</section>
+{% endblock %}

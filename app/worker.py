@@ -18,6 +18,11 @@ SUBJECTS = {
 }
 
 
+def wants_email(user: dict) -> bool:
+    """Chưa từng chọn (thiếu trường hoặc None) nghĩa là vẫn nhận email như trước."""
+    return user.get("email_notifications") is not False
+
+
 def recipients(users: list[dict], event: dict) -> list[str]:
     status = event["status"]
     submitter = event["submitter"]
@@ -106,7 +111,8 @@ def handle_event(repo, event: dict, mailer=None, base_url: str = "") -> int:
             "read": False,
         })
         count += 1
-        if mailer is not None and created and users[email].get("status", "active") == "active":
+        if (mailer is not None and created and users[email].get("status", "active") == "active"
+                and wants_email(users[email])):
             try:
                 mailer.send(email, subject_for(event, email), email_body(event, email, base_url))
             except Exception as exc:

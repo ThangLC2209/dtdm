@@ -30,6 +30,7 @@
 - **Thông báo qua email** tới đúng người cần xử lý (cùng nội dung với thông báo trong ứng dụng, kèm liên kết mở chứng từ). Bật khi cấu hình dịch vụ gửi email; mỗi sự kiện chỉ gửi một email dù bị giao lại.
 
 **Người dùng và bảo mật**
+- **Email thông báo tắt được:** mỗi người dùng tự bật/tắt ở biểu tượng thư trên thanh bên (trang `/account`, chỉ hiện khi hệ thống có gửi email). Tắt email không mất thông báo: chuông trong ứng dụng vẫn hiện; email đặt lại mật khẩu do chính người dùng yêu cầu vẫn được gửi.
 - Ba chế độ đăng nhập: `demo` (chỉ chạy local), `password` (email và mật khẩu, mặc định khi triển khai), `entra` (Microsoft Entra ID). Ở chế độ `entra`, hồ sơ người dùng được gắn với **Object ID (`oid`)** của tài khoản Microsoft chứ không chỉ email: đổi UPN vẫn giữ quyền và chứng từ, người khác dùng lại UPN cũ bị từ chối; quản trị viên có nút "Gỡ liên kết" ở trang Người dùng khi nhân viên bị tạo lại tài khoản Microsoft.
 - Trang đăng nhập, đăng ký, quên và đặt lại mật khẩu dùng chung bố cục doanh nghiệp (cột giới thiệu bên trái, thẻ biểu mẫu bên phải; trên điện thoại chỉ còn thẻ biểu mẫu). Ô mật khẩu có nút **Hiện/Ẩn**.
 - Ở chế độ `password`: nhân viên tự đăng ký (không tự chọn bộ phận) và chờ duyệt; khi có người đăng ký, quản trị viên nhận **email** (nếu bật email) và thấy **số tài khoản chờ duyệt** cạnh mục Người dùng, rồi duyệt và **phân bộ phận, vai trò**; quản trị viên khóa, khóa, mở khóa; **quản trị viên đặt mật khẩu tạm** khi thêm người dùng và **đặt lại mật khẩu** khi người dùng quên; người dùng **tự đổi mật khẩu**; khi đã bật email, người dùng **tự quên mật khẩu** qua liên kết gửi về email (hiệu lực `RESET_TOKEN_MINUTES` phút, dùng một lần, mỗi email tối đa 3 yêu cầu mỗi giờ).
@@ -62,7 +63,7 @@ app/
   worker.py                 Chọn người nhận và nội dung thông báo cho từng sự kiện
   servicebus_worker.py      Tiến trình worker trên Azure: đọc Service Bus, tạo thông báo
   reports.py                Tổng hợp báo cáo theo bộ phận và tháng (hàm thuần)
-  throttle.py               Giới hạn số lần thử sai theo cửa sổ trượt
+  throttle.py               Giới hạn số lần thử sai theo cửa sổ trượt (bộ nhớ, hoặc bảng throttle_hits dùng chung khi có SQL)
   mailer.py                 Gửi email: none | console (local) | acs (Azure Communication Services)
   preview.py                Kiểm tra gói DOCX/XLSX và chuyển sang HTML an toàn để xem trước (hàm thuần)
   scan.py                   Đổi kết quả quét mã độc của Defender for Storage thành quyết định cho xem hoặc chặn tệp (hàm thuần)
@@ -249,7 +250,7 @@ Khi chạy cloud (`BACKEND` khác `local`), ứng dụng **từ chối khởi đ
 4. Thêm trạng thái hoặc hành động mới (nhớ kiểm tra nơi hiển thị `ACTION_LABELS`, ví dụ các hành động `preview`, `download` bị lọc khỏi lịch sử xử lý): cập nhật `STATUS_LABELS` hoặc `ACTION_LABELS`, thêm nhánh người nhận trong `worker.py`, thêm màu `status-<mã>` trong `style.css`. Ràng buộc CHECK của Azure SQL tự cập nhật nhờ `upgrade_check_constraints`.
 5. Chạy `python -m pytest -q` và chỉ báo "xong" khi toàn bộ test qua.
 
-**Lưu ý vận hành:** email gửi theo kiểu "gửi rồi bỏ qua": hệ thống chỉ gửi yêu cầu tới ACS, không biết email có tới hộp thư hay không, và lỗi gửi chỉ ghi log (thông báo trong ứng dụng vẫn lưu). Liên kết đặt lại mật khẩu không đăng xuất các phiên đang mở của tài khoản (phiên lưu trong cookie, chưa có kho phiên phía máy chủ). Người dùng chưa có tùy chọn tắt email thông báo.  bộ đếm chống dò mật khẩu nằm trong bộ nhớ từng tiến trình, nên khi chạy nhiều bản giới hạn thực tế là bội số của các con số ở trên. Danh sách và báo cáo đang lọc, tổng hợp bằng Python sau khi tải toàn bộ chứng từ: ổn với dữ liệu nhỏ và vừa, sẽ chậm dần khi số chứng từ lớn (chưa đo ngưỡng cụ thể).
+**Lưu ý vận hành:** email gửi theo kiểu "gửi rồi bỏ qua": hệ thống chỉ gửi yêu cầu tới ACS, không biết email có tới hộp thư hay không, và lỗi gửi chỉ ghi log (thông báo trong ứng dụng vẫn lưu). Liên kết đặt lại mật khẩu không đăng xuất các phiên đang mở của tài khoản (phiên lưu trong cookie, chưa có kho phiên phía máy chủ). Bộ đếm chống dò mật khẩu dùng chung giữa các replica khi chạy Azure SQL (bảng `throttle_hits`); với backend local JSON hoặc GCP, bộ đếm nằm trong bộ nhớ từng tiến trình nên giới hạn thực tế là bội số của các con số ở trên. Kiểm tra rồi ghi không nằm trong một transaction, nên hai yêu cầu đồng thời có thể vượt ngưỡng vài lần. Danh sách và báo cáo đang lọc, tổng hợp bằng Python sau khi tải toàn bộ chứng từ: ổn với dữ liệu nhỏ và vừa, sẽ chậm dần khi số chứng từ lớn (chưa đo ngưỡng cụ thể).
 
 ## Việc còn lại
 
@@ -259,9 +260,7 @@ Theo thứ tự đề xuất:
 | --- | --- |
 | Xem trước giữ nguyên bố cục DOCX, hiển thị định dạng và công thức XLSX | Hiện DOCX chỉ giữ nội dung và bảng, XLSX chỉ hiện giá trị. Bản gốc `.doc`, `.xls` chưa được nhận. Cần dịch vụ chuyển đổi riêng nếu muốn giống Word/Excel |
 | Admin hủy chứng từ bị bỏ quên | Hiện chỉ người nộp hủy được; cho admin hủy là thay đổi quy tắc nghiệp vụ cần chốt trước |
-| Tùy chọn tắt email thông báo | Người dùng chưa tự tắt được; cần thêm cột cấu hình theo người dùng |
 | Lọc, phân trang, tổng hợp bằng SQL | Cần khi dữ liệu lớn |
-| Bộ đếm chống dò mật khẩu dùng chung | Lưu trong database hoặc Redis để chính xác khi chạy nhiều bản |
 | Di trú dữ liệu từ Google Cloud | Chỉ cần nếu có dữ liệu thật trên GCP; xem mục dưới |
 
 ## Chuyển dữ liệu khỏi Google Cloud

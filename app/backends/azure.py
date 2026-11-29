@@ -6,10 +6,11 @@ giống hệt backend local/GCP, nên routes, workflow và worker không phải 
 from __future__ import annotations
 
 import json
+import random
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import quote
 
-from sqlalchemy import (BigInteger, Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Index,
+from sqlalchemy import (BigInteger, Boolean, CheckConstraint, Column, Date, DateTime, Float, ForeignKey, Index,
                         Integer, MetaData, String, Table, Unicode, create_engine, event, func, inspect,
                         select, text, update)
 from sqlalchemy.dialects import mssql, mysql
@@ -51,6 +52,8 @@ users = Table(
     Column("password_hash", String(512)),
     # Object ID của tài khoản Microsoft Entra (GUID, bất biến); NULL khi chưa đăng nhập bằng Entra
     Column("oid", String(36)),
+    # NULL hoặc True: nhận email thông báo; False: người dùng đã tắt (thông báo trong ứng dụng vẫn có)
+    Column("email_notifications", Boolean),
     Column("registered_at", Timestamp),
     Column("approved_by", Unicode(320), ForeignKey("users.email")),
     Column("approved_at", Timestamp),
@@ -154,6 +157,16 @@ notifications = Table(
     Column("at", Timestamp, nullable=False),
     Column("is_read", Boolean, nullable=False, default=False),
     Index("ix_notifications_recipient_at", "recipient", "at"),
+)
+
+# Bộ đếm chống dò mật khẩu dùng chung giữa mọi tiến trình/replica (xem app/throttle.py).
+# `bucket` là SHA-256 của "<tên bộ đếm>:<khóa>" nên bảng không chứa email hay IP; `at` là epoch giây.
+throttle_hits = Table(
+    "throttle_hits", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("bucket", String(64), nullable=False),
+    Column("at", Float, nullable=False),
+    Index("ix_throttle_hits_bucket_at", "bucket", "at"),
 )
 
 # Liên kết đặt lại mật khẩu: chỉ lưu băm SHA-256 của token, không lưu token
@@ -312,15 +325,19 @@ def upgrade_document_columns(conn) -> list[str]:
     return added
 
 
-def upgrade_users_oid(conn) -> bool:
-    """Thêm cột users.oid và chỉ mục duy nhất cho database tạo trước khi có gắn tài khoản Entra theo oid.
+def upgrade_users_columns(conn) -> list[str]:
+    """Thêm các cột (và chỉ mục) mới của bảng users vào database tạo từ bản trước; trả về tên cột vừa thêm.
 
-    `create_all` không thêm cột hay chỉ mục vào bảng đã có. Trả về True nếu vừa thêm cột; chạy lại
-    không đổi gì. Các hồ sơ cũ để oid trống và được gắn ở lần đăng nhập Entra đầu tiên của họ.
+    `create_all` không thêm cột hay chỉ mục vào bảng đã có, nên cần ALTER một lần; chạy lại không đổi gì.
+    - `oid`: gắn tài khoản Entra; hồ sơ cũ để trống và được gắn ở lần đăng nhập Entra đầu tiên.
+    - `email_notifications`: trống nghĩa là vẫn nhận email như trước.
     """
-    added = "oid" not in {column["name"] for column in inspect(conn).get_columns("users")}
-    if added:
-        conn.execute(text("ALTER TABLE users ADD oid VARCHAR(36) NULL"))
+    existing = {column["name"] for column in inspect(conn).get_columns("users")}
+    flag_type = "BIT" if conn.dialect.name == "mssql" else "BOOLEAN"
+    wanted = {"oid": "VARCHAR(36)", "email_notifications": flag_type}
+    added = [name for name in wanted if name not in existing]
+    for name in added:
+        conn.execute(text(f"ALTER TABLE users ADD {name} {wanted[name]} NULL"))
     ux_users_oid.create(conn, checkfirst=True)
     return added
 
@@ -334,6 +351,11 @@ def has_legacy_schema(engine) -> bool:
 
 
 # ---------------------------------------------------------------------------- repository
+# Hàng bộ đếm cũ hơn mức này (giây) luôn bị xóa; mọi cửa sổ giới hạn phải ngắn hơn
+THROTTLE_MAX_AGE = 24 * 3600
+THROTTLE_PRUNE_CHANCE = 0.01
+
+
 class AzureSQLRepo:
     """Repository SQL chuẩn hóa; cập nhật chứng từ và nhật ký trong cùng transaction."""
 
@@ -353,7 +375,7 @@ class AzureSQLRepo:
             upgrade_check_constraints(conn)
             upgrade_notification_doc_id(conn)
             upgrade_document_columns(conn)
-            upgrade_users_oid(conn)
+            upgrade_users_columns(conn)
             for name in wf.DEPARTMENTS:
                 self._ensure_department(conn, name)
 
@@ -372,6 +394,7 @@ class AzureSQLRepo:
             "status": row.status,
             "password_hash": row.password_hash,
             "oid": row.oid,
+            "email_notifications": None if row.email_notifications is None else bool(row.email_notifications),
             "registered_at": _from_dt(row.registered_at),
             "approved_by": row.approved_by,
             "approved_at": _from_dt(row.approved_at),
@@ -388,6 +411,7 @@ class AzureSQLRepo:
             "status": user.get("status"),
             "password_hash": user.get("password_hash"),
             "oid": user.get("oid"),
+            "email_notifications": user.get("email_notifications"),
             "registered_at": _to_dt(user.get("registered_at")),
             "approved_by": user.get("approved_by"),
             "approved_at": _to_dt(user.get("approved_at")),
@@ -476,6 +500,27 @@ class AzureSQLRepo:
         with self.engine.connect() as conn:
             row = conn.execute(select(users).where(users.c.email == email)).first()
         return self._user_from_row(row) if row else None
+
+    # ---- bộ đếm chống dò mật khẩu dùng chung ----
+    def throttle_hits(self, bucket: str, since: float) -> list[float]:
+        """Các lần ghi nhận của bucket sau thời điểm `since`, cũ nhất trước."""
+        query = (select(throttle_hits.c.at).where(throttle_hits.c.bucket == bucket, throttle_hits.c.at > since)
+                 .order_by(throttle_hits.c.at))
+        with self.engine.connect() as conn:
+            return [row.at for row in conn.execute(query)]
+
+    def throttle_add(self, bucket: str, at: float, window: float) -> None:
+        """Ghi một lần và xóa các lần đã ra khỏi cửa sổ của bucket; thỉnh thoảng dọn cả bảng."""
+        with self.engine.begin() as conn:
+            conn.execute(throttle_hits.insert().values(bucket=bucket, at=at))
+            conn.execute(throttle_hits.delete().where(throttle_hits.c.bucket == bucket,
+                                                      throttle_hits.c.at <= at - window))
+            if random.random() < THROTTLE_PRUNE_CHANCE:  # bucket không bao giờ được dùng lại vẫn bị dọn
+                conn.execute(throttle_hits.delete().where(throttle_hits.c.at < at - THROTTLE_MAX_AGE))
+
+    def throttle_clear(self, bucket: str) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(throttle_hits.delete().where(throttle_hits.c.bucket == bucket))
 
     def get_user_by_oid(self, oid: str) -> dict | None:
         with self.engine.connect() as conn:

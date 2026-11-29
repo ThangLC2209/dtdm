@@ -1334,3 +1334,59 @@ def test_bell_notification_without_document_works_on_both_backends(app):
                                     "confirm": "Matkhau123"})
     (note,) = app.extensions["svc"].repo.list_notifications("admin@example.com")
     assert note["doc_id"] is None and note["code"] == "" and "moi@congty.vn" in note["message"] and "Người Mới" in note["message"]
+
+
+# --------------------------------------------------------------------------- tắt email thông báo
+def test_user_can_turn_off_email_but_keeps_bell_notifications(app, repo):
+    app.extensions["svc"].mailer = mailer = FakeMailer()
+    cuong = Browser(app, CUONG)
+    page = cuong.get("/account").get_data(as_text=True)
+    assert "checked" in page and "Gửi email thông báo" in page            # mặc định đang bật
+    assert 'href="/account"' in cuong.get("/").get_data(as_text=True)     # có lối vào từ thanh bên
+    assert cuong.post("/account", {}).status_code == 302                  # bỏ chọn ô: không gửi trường nào
+    assert repo.get_user(CUONG)["email_notifications"] is False
+    assert "checked" not in cuong.get("/account").get_data(as_text=True)
+    Browser(app, AN).submit()
+    assert mailer.sent == []                                              # không email cho người đã tắt
+    [note] = repo.list_notifications(CUONG)                               # chuông vẫn có thông báo
+    assert "chờ bạn duyệt" in note["message"]
+    assert Browser(app, AN).get("/account").status_code == 200 and not any(m["to"] == AN for m in mailer.sent)
+    cuong.post("/account", {"email_notifications": "on"})                 # bật lại
+    assert repo.get_user(CUONG)["email_notifications"] is True
+    Browser(app, AN).submit(title="Chứng từ thứ hai")
+    assert [m["to"] for m in mailer.sent] == [CUONG]
+
+
+def test_users_without_a_choice_still_get_email_and_page_needs_a_mailer(app, repo):
+    assert "email_notifications" not in repo.get_user(CUONG)              # chưa từng chọn
+    app.extensions["svc"].mailer = None                                   # hệ thống tắt email
+    assert Browser(app, CUONG).get("/account").status_code == 404         # chưa bật email thì không có cài đặt
+    assert 'href="/account"' not in Browser(app, CUONG).get("/").get_data(as_text=True)
+    app.extensions["svc"].mailer = mailer = FakeMailer()
+    Browser(app, AN).submit()
+    assert [m["to"] for m in mailer.sent] == [CUONG]
+
+
+def test_opting_out_does_not_stop_password_reset_or_other_users(mail_app):
+    repo, mailer = mail_app.extensions["svc"].repo, mail_app.extensions["svc"].mailer
+    boss = Browser(mail_app)
+    pw_login(boss, BOSS)
+    assert boss.post("/account", {}).status_code == 302
+    assert repo.get_user(BOSS)["email_notifications"] is False
+    mailer.sent.clear()
+    register(Browser(mail_app), "moi@congty.vn")                          # admin đã tắt: không email báo đăng ký
+    assert mailer.sent == [] and repo.list_notifications(BOSS)            # nhưng chuông vẫn có
+    forgot(Browser(mail_app), BOSS)
+    assert [m["to"] for m in mailer.sent] == [BOSS] and "Đặt lại mật khẩu" in mailer.sent[0]["subject"]
+
+
+def test_email_preference_survives_a_password_change_and_admin_edit(pw_app):
+    pw_app.extensions["svc"].mailer = FakeMailer()
+    repo = pw_app.extensions["svc"].repo
+    register(Browser(pw_app), BOSS)
+    boss = Browser(pw_app)
+    pw_login(boss, BOSS)
+    boss.post("/account", {})
+    boss.post("/account/password", {"current": "matkhau-123", "password": "matkhau-moi-456", "confirm": "matkhau-moi-456"})
+    boss.post("/admin/users", {"email": BOSS, "role": "admin", "department": "Kỹ thuật", "action": "save"})
+    assert repo.get_user(BOSS)["email_notifications"] is False            # các thao tác khác không ghi đè lựa chọn

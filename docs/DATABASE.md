@@ -31,6 +31,7 @@ erDiagram
         varchar status "NULL | pending | active | rejected"
         varchar password_hash "NULL nếu dùng Entra/demo"
         varchar oid UK "Object ID Entra, NULL nếu chưa đăng nhập Entra"
+        bit email_notifications "NULL hoặc 1: nhận email; 0: đã tắt"
         datetime2 registered_at
         nvarchar approved_by FK
         datetime2 approved_at
@@ -102,6 +103,11 @@ erDiagram
         datetime2 expires_at
         datetime2 used_at "NULL nếu chưa dùng"
     }
+    throttle_hits {
+        int id PK
+        char bucket "SHA-256 của tên bộ đếm và khóa"
+        float at "epoch giây"
+    }
     counters {
         varchar name PK
         int value
@@ -116,6 +122,8 @@ erDiagram
 - **Ràng buộc CHECK** cho `role`, `status`, `type`, `decision`, `action`, `level`, `amount >= 0`, để dữ liệu sai bị chặn ngay ở tầng cơ sở dữ liệu. Ràng buộc `ck_documents_status` và `ck_audit_action` được sinh từ `STATUS_LABELS` và `ACTION_LABELS` trong `app/workflow.py`. Khi code thêm giá trị mới (ví dụ trạng thái `WITHDRAWN`, `CANCELLED` và hành động `withdraw`, `cancel`, `preview`, `download`), ứng dụng tự thay hai ràng buộc này lúc khởi động trên SQL Server (`upgrade_check_constraints` trong `app/backends/azure.py`), nên database đã triển khai không cần sửa tay.
 - **Không có ON DELETE CASCADE.** Ứng dụng không xóa chứng từ, và SQL Server không cho nhiều đường cascade tới cùng một bảng.
 - **`users.oid`** là Object ID (GUID) của tài khoản Microsoft Entra, định danh bất biến dùng để nhận diện người dùng khi `AUTH_MODE=entra`; email chỉ còn là khóa hồ sơ. Chỉ mục duy nhất `ux_users_oid` bảo đảm mỗi `oid` gắn với một hồ sơ; trên SQL Server chỉ mục lọc `WHERE oid IS NOT NULL` vì SQL Server coi các NULL là trùng nhau. Khi khởi động, `upgrade_users_oid` thêm cột và chỉ mục vào database cũ (chạy lại không đổi gì).
+- **`users.email_notifications`** lưu lựa chọn nhận email thông báo của từng người; NULL (chưa chọn) được hiểu là vẫn nhận. Chỉ ảnh hưởng email, thông báo trong ứng dụng (`notifications`) luôn được ghi. `upgrade_users_columns` thêm cột này cùng `oid` vào database cũ khi khởi động.
+- **`throttle_hits`** là bộ đếm chống dò mật khẩu dùng chung giữa mọi replica: mỗi lần thử sai là một dòng, `bucket` là SHA-256 của `<tên bộ đếm>:<email hoặc IP>` nên bảng không chứa email hay IP. Hàng hết hạn bị xóa mỗi lần ghi cùng bucket; thỉnh thoảng (1%) cả hàng cũ hơn 24 giờ bị dọn. Bảng do `create_all` tự tạo, database cũ không cần sửa tay.
 - **Hành động `preview`** trong `audit_log` ghi lượt xem trước tệp: `from_status` và `to_status` đều bằng trạng thái hiện tại (chứng từ không đổi), `comment` là "Phiên bản N: tên tệp". Ghi bằng `add_audit`, không qua `transition`, nên không khóa dòng chứng từ.
 - **Hành động `download`** ghi mỗi lượt tải tệp xuống (cùng dạng với `preview`, nhưng không gộp lượt trùng vì tải xuống là thao tác chủ ý). Trang Nhật ký lọc theo loại thao tác ngay trong truy vấn (`list_audit(actions=...)`), nên lượt xem và tải không đẩy thao tác xử lý ra khỏi 200 dòng gần nhất.
 - **Nâng cấp tự động:** `notifications.doc_id` cho phép để trống (thông báo "nhân viên mới đăng ký" gửi admin không có chứng từ). Khi khởi động, `upgrade_notification_doc_id` nới cột NOT NULL cũ trên SQL Server/MySQL, chạy lại không đổi gì; không cần chạy migration thủ công.
