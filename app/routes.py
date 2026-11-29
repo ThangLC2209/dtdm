@@ -63,8 +63,8 @@ def client_ip() -> str:
 
 
 def password_reset_enabled() -> bool:
-    """Quên mật khẩu chỉ bật khi dùng mật khẩu và đã cấu hình gửi email."""
-    return current_app.config["AUTH_MODE"] == "password" and svc().mailer is not None
+    """Quên mật khẩu bật ở chế độ mật khẩu và demo khi đã cấu hình gửi email (local mặc định ghi ra log)."""
+    return current_app.config["AUTH_MODE"] in ("password", "demo") and svc().mailer is not None
 
 
 def token_hash(token: str) -> str:

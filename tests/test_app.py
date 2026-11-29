@@ -1066,3 +1066,9 @@ def test_demo_mode_register_then_login_waits_for_approval(app):
     assert "chờ quản trị viên duyệt" in pending.get_data(as_text=True)
     app.extensions["svc"].repo.upsert_user({**app.extensions["svc"].repo.get_user("moi@congty.vn"), "status": "active"})
     assert browser.post("/login", data={"email": "moi@congty.vn", "password": "Matkhau123"}).status_code == 302
+
+
+def test_demo_mode_forgot_password_link_and_page(app):
+    page = app.test_client()
+    assert "/forgot-password" in page.get("/login").get_data(as_text=True)
+    assert page.get("/forgot-password").status_code == 200
