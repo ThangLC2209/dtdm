@@ -1,28 +1,82 @@
 {% extends "base.html" %}
-{% from "_macros.html" import doc_table with context %}
+{% from "_macros.html" import doc_table, status_badge with context %}
 {% block title %}Tổng quan · Chứng từ số{% endblock %}
 {% block content %}
 <div class="page-head">
-  <h1>Tổng quan</h1>
+  <div>
+    <h1>Tổng quan</h1>
+    <p class="subtitle">Xin chào {{ user.name }} · {{ ROLES[user.role] }}, {{ user.department }}</p>
+  </div>
   <a class="btn btn-primary" href="{{ url_for('main.new_document') }}">Nộp chứng từ</a>
 </div>
 
 <section class="stats">
-  <a class="stat" href="{{ url_for('main.list_documents') }}"><span>Tất cả</span><strong>{{ total }}</strong></a>
+  <a class="stat" href="{{ url_for('main.list_documents') }}">
+    <span>Tất cả</span><strong>{{ total }}</strong><small>{{ total_amount|money }}</small>
+  </a>
   {% for status, label in STATUS_LABELS.items() %}
-  <a class="stat stat-{{ status|lower }}" href="{{ url_for('main.list_documents', status=status) }}"><span>{{ label }}</span><strong>{{ counts[status] }}</strong></a>
+  <a class="stat stat-{{ status|lower }}" href="{{ url_for('main.list_documents', status=status) }}">
+    <span>{{ label }}</span><strong>{{ counts[status] }}</strong><small>{{ amounts[status]|money }}</small>
+  </a>
   {% endfor %}
 </section>
 
+<div class="dash-grid">
+  <section class="card">
+    <div class="card-head">
+      <h2>Chứng từ nộp 6 tháng gần nhất</h2>
+      <small class="muted">Chiều cao cột theo tổng tiền</small>
+    </div>
+    {% set bar_w = 56 %}{% set gap = 24 %}
+    <svg class="chart" viewBox="0 0 {{ months|length * (bar_w + gap) }} 180" role="img"
+         aria-label="Biểu đồ số chứng từ và tổng tiền theo tháng">
+      <line x1="0" y1="140" x2="{{ months|length * (bar_w + gap) }}" y2="140" class="chart-axis"/>
+      {% for m in months %}
+        {% set x = loop.index0 * (bar_w + gap) + gap / 2 %}
+        <g>
+          <title>{{ m.label }}: {{ m.count }} chứng từ, {{ m.amount|money }}</title>
+          {% if m.height %}<rect x="{{ x }}" y="{{ 140 - m.height }}" width="{{ bar_w }}" height="{{ m.height }}" rx="4" class="chart-bar{% if loop.last %} chart-bar-now{% endif %}"/>{% endif %}
+          <text x="{{ x + bar_w / 2 }}" y="{{ 132 - m.height }}" class="chart-value">{{ m.count }}</text>
+          <text x="{{ x + bar_w / 2 }}" y="160" class="chart-label">{{ m.label }}</text>
+        </g>
+      {% endfor %}
+    </svg>
+  </section>
+
+  <section class="card {% if overdue_count %}card-warn{% endif %}">
+    <div class="card-head">
+      <h2>Chờ duyệt quá {{ overdue_days }} ngày <span class="pill {% if overdue_count %}pill-warn{% endif %}">{{ overdue_count }}</span></h2>
+    </div>
+    {% if overdue %}
+    <ul class="overdue">
+      {% for d, days in overdue %}
+      <li>
+        <a href="{{ url_for('main.document_detail', doc_id=d.id) }}"><span class="code">{{ d.code }}</span> {{ d.title }}</a>
+        <small class="muted">{{ d.submitter_name }} · {{ d.amount|money }}</small>
+        <span class="overdue-days">{{ days }} ngày</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty">Không có chứng từ nào chờ quá hạn.</p>
+    {% endif %}
+  </section>
+</div>
+
 {% if user.role in ('manager', 'accountant') %}
-<section class="card">
-  <h2>Đang chờ bạn duyệt <span class="pill">{{ todo|length }}</span></h2>
+<section class="card card-flush">
+  <div class="card-head card-head-pad">
+    <h2>Đang chờ bạn duyệt <span class="pill">{{ todo|length }}</span></h2>
+    {% if todo %}<a href="{{ url_for('main.list_documents', status='PENDING_L1' if user.role == 'manager' else 'PENDING_L2') }}">Xem tất cả</a>{% endif %}
+  </div>
   {{ doc_table(todo, "Không có chứng từ nào đang chờ bạn.") }}
 </section>
 {% endif %}
 
-<section class="card">
-  <h2>Chứng từ bạn đã nộp</h2>
+<section class="card card-flush">
+  <div class="card-head card-head-pad">
+    <h2>Chứng từ bạn đã nộp</h2>
+  </div>
   {{ doc_table(mine, "Bạn chưa nộp chứng từ nào.") }}
 </section>
 {% endblock %}

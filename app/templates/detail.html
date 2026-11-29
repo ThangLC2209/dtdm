@@ -6,41 +6,40 @@
   <div>
     <p class="crumb"><a href="{{ url_for('main.list_documents') }}">Chứng từ</a> / {{ doc.code }}</p>
     <h1>{{ doc.title }}</h1>
+    <p class="subtitle">{{ DOC_TYPES[doc.type] }} · {{ doc.amount|money }} · {{ doc.submitter_name }}, {{ doc.department }}</p>
   </div>
-  {{ status_badge(doc.status) }}
+  <div class="head-status">
+    {{ status_badge(doc.status) }}
+    {% if waiting is not none %}<small class="muted">Đã chờ {{ waiting }} ngày</small>{% endif %}
+  </div>
 </div>
 
-<div class="grid-2">
-  <div>
-    <section class="card">
-      <h2>Thông tin</h2>
-      <dl class="facts">
-        <dt>Số chứng từ</dt><dd class="code">{{ doc.code }}</dd>
-        <dt>Loại</dt><dd>{{ DOC_TYPES[doc.type] }}</dd>
-        <dt>Số tiền</dt><dd><strong>{{ doc.amount|money }}</strong>{% if doc.amount >= threshold %} <span class="pill">cần duyệt 2 cấp</span>{% endif %}</dd>
-        <dt>Người nộp</dt><dd>{{ doc.submitter_name }} <span class="muted">({{ doc.submitter }})</span></dd>
-        <dt>Bộ phận</dt><dd>{{ doc.department }}</dd>
-        <dt>Ngày nộp</dt><dd>{{ doc.created_at|vntime }}</dd>
-        {% if doc.description %}<dt>Diễn giải</dt><dd>{{ doc.description }}</dd>{% endif %}
-      </dl>
+<div class="detail-grid">
+  <div class="detail-main">
+    <section class="card card-flush viewer">
+      <div class="viewer-bar">
+        <div>
+          <strong>{{ current.filename }}</strong>
+          <small class="muted">Phiên bản {{ current.version }} · {{ current.size|filesize }}</small>
+        </div>
+        <a class="btn btn-sm" href="{{ url_for('main.download', doc_id=doc.id, version=current.version) }}">Tải xuống</a>
+      </div>
+      {% if previewable %}
+        {% if current.content_type == 'application/pdf' %}
+        <iframe class="viewer-frame" src="{{ url_for('main.preview', doc_id=doc.id, version=current.version) }}" title="Xem trước {{ current.filename }}"></iframe>
+        {% else %}
+        <div class="viewer-image"><img src="{{ url_for('main.preview', doc_id=doc.id, version=current.version) }}" alt="Ảnh chứng từ {{ current.filename }}"></div>
+        {% endif %}
+      {% else %}
+      <div class="viewer-empty">
+        <p>Định dạng {{ current.filename.rsplit('.', 1)[-1]|upper }} không xem trực tiếp được trên trình duyệt.</p>
+        <a class="btn btn-primary" href="{{ url_for('main.download', doc_id=doc.id, version=current.version) }}">Tải tệp để xem</a>
+      </div>
+      {% endif %}
     </section>
+  </div>
 
-    <section class="card">
-      <h2>Tệp đính kèm</h2>
-      <ul class="files">
-        {% for v in doc.versions|reverse %}
-        <li>
-          <div>
-            <a href="{{ url_for('main.download', doc_id=doc.id, version=v.version) }}">{{ v.filename }}</a>
-            <small class="muted block">Phiên bản {{ v.version }} · {{ v.size|filesize }} · {{ v.uploaded_at|vntime }}</small>
-            <small class="muted block hash" title="Mã băm SHA-256 để đối chiếu tính toàn vẹn">SHA-256 {{ v.sha256[:16] }}…</small>
-          </div>
-          {% if loop.first %}<span class="pill">mới nhất</span>{% endif %}
-        </li>
-        {% endfor %}
-      </ul>
-    </section>
-
+  <div class="detail-side">
     {% if can_decide %}
     <section class="card card-action">
       <h2>Quyết định của bạn</h2>
@@ -72,20 +71,52 @@
       </form>
     </section>
     {% endif %}
-  </div>
 
-  <aside class="card">
-    <h2>Lịch sử xử lý</h2>
-    <ol class="timeline">
-      {% for h in history %}
-      <li class="tl-{{ h.action }}">
-        <strong>{{ ACTION_LABELS[h.action] }}</strong>
-        <span>{{ h.actor_name }} · {{ ROLES[h.actor_role] }}</span>
-        <small class="muted">{{ h.at|vntime }} → {{ STATUS_LABELS[h.to_status] }}</small>
-        {% if h.comment %}<blockquote>{{ h.comment }}</blockquote>{% endif %}
-      </li>
-      {% endfor %}
-    </ol>
-  </aside>
+    <section class="card">
+      <h2>Thông tin</h2>
+      <dl class="facts">
+        <dt>Số chứng từ</dt><dd class="code">{{ doc.code }}</dd>
+        <dt>Loại</dt><dd>{{ DOC_TYPES[doc.type] }}</dd>
+        <dt>Số tiền</dt><dd><strong>{{ doc.amount|money }}</strong>{% if doc.amount >= threshold %} <span class="pill">cần duyệt 2 cấp</span>{% endif %}</dd>
+        <dt>Người nộp</dt><dd>{{ doc.submitter_name }}<small class="muted block">{{ doc.submitter }}</small></dd>
+        <dt>Bộ phận</dt><dd>{{ doc.department }}</dd>
+        <dt>Ngày nộp</dt><dd>{{ doc.created_at|vntime }}</dd>
+        {% if doc.description %}<dt>Diễn giải</dt><dd>{{ doc.description }}</dd>{% endif %}
+      </dl>
+    </section>
+
+    <section class="card">
+      <h2>Tệp đính kèm</h2>
+      <ul class="files">
+        {% for v in doc.versions|reverse %}
+        <li {% if v.version == current.version %}class="is-current"{% endif %}>
+          <div>
+            <a href="{{ url_for('main.document_detail', doc_id=doc.id, v=v.version) }}">{{ v.filename }}</a>
+            <small class="muted block">Phiên bản {{ v.version }} · {{ v.size|filesize }} · {{ v.uploaded_at|vntime }}</small>
+            <small class="muted block hash" title="Mã băm SHA-256 để đối chiếu tính toàn vẹn">SHA-256 {{ v.sha256[:16] }}…</small>
+          </div>
+          <span class="file-actions">
+            {% if loop.first %}<span class="pill">mới nhất</span>{% endif %}
+            <a class="btn btn-sm" href="{{ url_for('main.download', doc_id=doc.id, version=v.version) }}" aria-label="Tải phiên bản {{ v.version }}">Tải</a>
+          </span>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>Lịch sử xử lý</h2>
+      <ol class="timeline">
+        {% for h in history %}
+        <li class="tl-{{ h.action }}">
+          <strong>{{ ACTION_LABELS[h.action] }}</strong>
+          <span>{{ h.actor_name }} · {{ ROLES[h.actor_role] }}</span>
+          <small class="muted">{{ h.at|vntime }} → {{ STATUS_LABELS[h.to_status] }}</small>
+          {% if h.comment %}<blockquote>{{ h.comment }}</blockquote>{% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+  </div>
 </div>
 {% endblock %}

@@ -47,6 +47,8 @@ def load_config() -> dict:
         "AZURE_POST_LOGOUT_REDIRECT_URI": env("AZURE_POST_LOGOUT_REDIRECT_URI", "/login"),
         "ADMIN_EMAILS": [e.strip().lower() for e in env("ADMIN_EMAILS", "").split(",") if e.strip()],
         "LEVEL2_THRESHOLD": int(env("LEVEL2_THRESHOLD", "20000000")),
+        # Chứng từ chờ duyệt lâu hơn số ngày này được đánh dấu quá hạn trên trang tổng quan
+        "OVERDUE_DAYS": int(env("OVERDUE_DAYS", "3")),
         "MAX_CONTENT_LENGTH": 10 * 1024 * 1024,
         "ENABLE_WORKER": env("ENABLE_WORKER", "0") == "1",
         "SESSION_COOKIE_HTTPONLY": True,

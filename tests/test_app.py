@@ -182,6 +182,85 @@ def test_list_filters(app):
     assert "Không có chứng từ phù hợp" in an.get("/documents?status=APPROVED").get_data(as_text=True)
 
 
+def _codes(page: str) -> list[str]:
+    """Số chứng từ theo đúng thứ tự xuất hiện trong bảng."""
+    return re.findall(r'class="code" href="/documents/[0-9a-f]+">(CT-\d{4}-\d{4})<', page)
+
+
+def test_list_sorts_filters_by_amount_and_date_and_paginates(app):
+    an = Browser(app, AN)
+    for amount in ("1.000.000", "9.000.000", "5.000.000"):
+        an.submit(amount=amount)
+    by_amount = _codes(an.get("/documents?sort=amount&dir=asc").get_data(as_text=True))
+    assert [c[-1] for c in by_amount] == ["1", "3", "2"]
+    ranged = an.get("/documents?min=2.000.000&max=6.000.000").get_data(as_text=True)
+    assert [c[-1] for c in _codes(ranged)] == ["3"]
+    assert _codes(an.get("/documents?from=2000-01-01&to=2000-12-31").get_data(as_text=True)) == []
+    assert len(_codes(an.get("/documents?from=bad-date").get_data(as_text=True))) == 3  # ngày sai bị bỏ qua
+
+    for _ in range(20):  # tổng 23 chứng từ: 2 trang
+        an.submit()
+    first = an.get("/documents").get_data(as_text=True)
+    second = an.get("/documents?page=2").get_data(as_text=True)
+    assert len(_codes(first)) == 20 and len(_codes(second)) == 3
+    assert "Hiển thị 21–23 trong 23" in second
+    assert len(_codes(an.get("/documents?page=99").get_data(as_text=True))) == 3  # trang vượt quá: về trang cuối
+
+
+def test_export_xlsx_matches_filters_and_permissions(app):
+    import zipfile
+    an, binh = Browser(app, AN), Browser(app, BINH)
+    an.submit(title="Hóa đơn điện", amount="1.200.000")
+    an.submit(title="Hợp đồng bảo trì")
+    binh.submit(title="Chứng từ của Bình")
+    response = an.get("/documents/export.xlsx?q=điện")
+    assert response.status_code == 200
+    assert response.mimetype.endswith("spreadsheetml.sheet")
+    assert "attachment" in response.headers["Content-Disposition"]
+    with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+        sheet = archive.read("xl/worksheets/sheet1.xml").decode("utf-8")
+    assert "Hóa đơn điện" in sheet and "<v>1200000</v>" in sheet  # số tiền là ô số, Excel tính tổng được
+    assert "Hợp đồng bảo trì" not in sheet
+    assert "Chứng từ của Bình" not in sheet  # không xuất chứng từ người dùng không được xem
+    assert Browser(app).get("/documents/export.xlsx").status_code == 302  # cần đăng nhập
+
+
+def test_preview_shows_pdf_inline_only_to_allowed_users(app):
+    doc_id = doc_id_of(Browser(app, AN).submit())
+    response = Browser(app, CUONG).get(f"/documents/{doc_id}/file/1/preview")
+    assert response.status_code == 200 and response.data == PDF
+    assert response.mimetype == "application/pdf"
+    assert "attachment" not in response.headers.get("Content-Disposition", "")
+    assert response.headers["X-Frame-Options"] == "SAMEORIGIN"  # chỉ nhúng được trong chính ứng dụng
+    assert Browser(app, BINH).get(f"/documents/{doc_id}/file/1/preview").status_code == 403
+    assert Browser(app, AN).get(f"/documents/{doc_id}/file/9/preview").status_code == 404
+    page = Browser(app, CUONG).get(f"/documents/{doc_id}").get_data(as_text=True)
+    assert f'src="/documents/{doc_id}/file/1/preview"' in page
+    # Trang thường vẫn cấm bị nhúng vào trang khác
+    assert Browser(app, CUONG).get(f"/documents/{doc_id}").headers["X-Frame-Options"] == "DENY"
+
+
+def test_docx_is_not_previewed(app):
+    doc_id = doc_id_of(Browser(app, AN).submit(content=b"PK\x03\x04docx", filename="hop-dong.docx"))
+    assert Browser(app, AN).get(f"/documents/{doc_id}/file/1/preview").status_code == 404
+    page = Browser(app, AN).get(f"/documents/{doc_id}").get_data(as_text=True)
+    assert "không xem trực tiếp được" in page
+
+
+def test_dashboard_shows_amounts_chart_and_overdue(app, monkeypatch):
+    from datetime import timedelta
+    from app import routes
+    an = Browser(app, AN)
+    an.submit(title="Hóa đơn chờ lâu", amount="7.000.000")
+    page = Browser(app, CUONG).get("/").get_data(as_text=True)
+    assert "7.000.000 ₫" in page and "<svg" in page
+    assert "Không có chứng từ nào chờ quá hạn" in page
+    real_now = routes.utcnow()
+    monkeypatch.setattr(routes, "utcnow", lambda: real_now + timedelta(days=5))
+    page = Browser(app, CUONG).get("/").get_data(as_text=True)
+    assert "Hóa đơn chờ lâu" in page and "5 ngày" in page
+
+
 def test_admin_can_change_roles(app, repo):
     Browser(app, ADMIN).post("/admin/users", {"email": BINH, "name": "Trần Thị Bình",
                                               "role": "accountant",

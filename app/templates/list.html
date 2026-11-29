@@ -3,18 +3,27 @@
 {% block title %}Chứng từ · Chứng từ số{% endblock %}
 {% block content %}
 <div class="page-head">
-  <h1>Chứng từ</h1>
-  <a class="btn btn-primary" href="{{ url_for('main.new_document') }}">Nộp chứng từ</a>
+  <div>
+    <h1>Chứng từ</h1>
+    <p class="subtitle">{{ total }} chứng từ · tổng {{ total_amount|money }}</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn" href="{{ url_for('main.export_documents', **params) }}">Xuất Excel</a>
+    <a class="btn btn-primary" href="{{ url_for('main.new_document') }}">Nộp chứng từ</a>
+  </div>
 </div>
-<form class="filters" method="get" action="{{ url_for('main.list_documents') }}">
-  <label>Tìm kiếm
-    <input type="search" name="q" value="{{ keyword }}" placeholder="Số, tiêu đề, người nộp">
+
+<form class="card filters" method="get" action="{{ url_for('main.list_documents') }}">
+  <input type="hidden" name="sort" value="{{ f.sort }}">
+  <input type="hidden" name="dir" value="{{ f.dir }}">
+  <label class="f-wide">Tìm kiếm
+    <input type="search" name="q" value="{{ f.q }}" placeholder="Số, tiêu đề, người nộp">
   </label>
   <label>Trạng thái
     <select name="status">
       <option value="">Tất cả</option>
       {% for key, label in STATUS_LABELS.items() %}
-      <option value="{{ key }}" {% if key == status %}selected{% endif %}>{{ label }}</option>
+      <option value="{{ key }}" {% if key == f.status %}selected{% endif %}>{{ label }}</option>
       {% endfor %}
     </select>
   </label>
@@ -22,13 +31,47 @@
     <select name="type">
       <option value="">Tất cả</option>
       {% for key, label in DOC_TYPES.items() %}
-      <option value="{{ key }}" {% if key == doc_type %}selected{% endif %}>{{ label }}</option>
+      <option value="{{ key }}" {% if key == f.type %}selected{% endif %}>{{ label }}</option>
       {% endfor %}
     </select>
   </label>
-  <button class="btn" type="submit">Lọc</button>
+  <label>Nộp từ ngày
+    <input type="date" name="from" value="{{ f['from'] or '' }}">
+  </label>
+  <label>Đến ngày
+    <input type="date" name="to" value="{{ f.to or '' }}">
+  </label>
+  <label>Số tiền từ
+    <input type="text" name="min" inputmode="numeric" value="{{ request.args.get('min', '') }}" placeholder="0">
+  </label>
+  <label>Đến
+    <input type="text" name="max" inputmode="numeric" value="{{ request.args.get('max', '') }}" placeholder="Không giới hạn">
+  </label>
+  <div class="filter-actions">
+    <button class="btn btn-primary" type="submit">Lọc</button>
+    {% if params.keys()|reject('in', ['sort', 'dir'])|list %}
+    <a class="btn btn-ghost" href="{{ url_for('main.list_documents') }}">Xóa lọc</a>
+    {% endif %}
+  </div>
 </form>
-<section class="card">
-  {{ doc_table(docs, "Không có chứng từ phù hợp.") }}
+
+<section class="card card-flush">
+  {{ doc_table(docs, "Không có chứng từ phù hợp với bộ lọc.", f, params) }}
+  {% if total %}
+  <div class="pager">
+    <span class="muted">Hiển thị {{ first }}–{{ last }} trong {{ total }}</span>
+    {% if pages > 1 %}
+    <nav class="pager-links" aria-label="Phân trang">
+      {% if page > 1 %}<a class="btn btn-sm" href="{{ url_for('main.list_documents', page=page - 1, **params) }}">‹ Trước</a>{% endif %}
+      {% for p in range(1, pages + 1) %}
+        {% if p == page %}<span class="btn btn-sm is-current" aria-current="page">{{ p }}</span>
+        {% elif p == 1 or p == pages or (p - page)|abs <= 2 %}<a class="btn btn-sm" href="{{ url_for('main.list_documents', page=p, **params) }}">{{ p }}</a>
+        {% elif (p - page)|abs == 3 %}<span class="pager-gap">…</span>{% endif %}
+      {% endfor %}
+      {% if page < pages %}<a class="btn btn-sm" href="{{ url_for('main.list_documents', page=page + 1, **params) }}">Sau ›</a>{% endif %}
+    </nav>
+    {% endif %}
+  </div>
+  {% endif %}
 </section>
 {% endblock %}

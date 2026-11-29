@@ -9,6 +9,7 @@ import json
 import os
 import secrets
 import uuid
+from datetime import date, datetime, timedelta, timezone
 
 from flask import (Blueprint, abort, current_app, flash, g, redirect, render_template, request,
                    send_file, session, url_for)
@@ -17,6 +18,23 @@ from werkzeug.utils import secure_filename
 from . import auth, worker
 from . import workflow as wf
 from .services import log, now_iso
+from .xlsx import build_xlsx
+
+VN_TZ = timezone(timedelta(hours=7))
+PAGE_SIZE = 20
+# Cột được phép sắp xếp -> hàm lấy khóa sắp xếp
+SORT_KEYS = {
+    "code": lambda d: d["code"],
+    "title": lambda d: d["title"].lower(),
+    "amount": lambda d: d["amount"],
+    "submitter": lambda d: d["submitter_name"].lower(),
+    "status": lambda d: list(wf.STATUS_LABELS).index(d["status"]),
+    "created_at": lambda d: d["created_at"],
+    "updated_at": lambda d: d["updated_at"],
+}
+# Chỉ những định dạng trình duyệt hiển thị an toàn mới được xem trực tiếp
+PREVIEW_TYPES = {"application/pdf", "image/png", "image/jpeg"}
+PENDING = (wf.PENDING_L1, wf.PENDING_L2)
 
 bp = Blueprint("main", __name__)
 
@@ -110,6 +128,76 @@ def visible_documents(user: dict) -> list[dict]:
         docs.update({d["id"]: d for d in repo.list_documents(submitter=user["email"])})
         return sorted(docs.values(), key=lambda d: d["created_at"], reverse=True)
     return repo.list_documents(submitter=user["email"])
+
+
+def utcnow() -> datetime:
+    """Tách riêng để test có thể giả lập thời điểm hiện tại."""
+    return datetime.now(timezone.utc)
+
+
+def parse_iso(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def local_date(iso: str) -> date:
+    """Ngày theo giờ Việt Nam của một mốc thời gian ISO (UTC)."""
+    return parse_iso(iso).astimezone(VN_TZ).date()
+
+
+def _date_arg(name: str) -> date | None:
+    try:
+        return date.fromisoformat(request.args.get(name, ""))
+    except ValueError:
+        return None
+
+
+def _amount_arg(name: str) -> int | None:
+    digits = request.args.get(name, "").replace(".", "").replace(",", "").strip()
+    return int(digits) if digits.isdigit() else None
+
+
+def filtered_documents() -> tuple[list[dict], dict]:
+    """Lọc và sắp xếp chứng từ người dùng được xem theo tham số trên URL.
+
+    Dùng chung cho trang danh sách và tệp Excel để hai nơi luôn ra cùng kết quả.
+    """
+    docs = visible_documents(g.user)
+    f = {
+        "q": request.args.get("q", "").strip(),
+        "status": request.args.get("status", ""),
+        "type": request.args.get("type", ""),
+        "from": _date_arg("from"),
+        "to": _date_arg("to"),
+        "min": _amount_arg("min"),
+        "max": _amount_arg("max"),
+        "sort": request.args.get("sort", "created_at"),
+        "dir": "asc" if request.args.get("dir") == "asc" else "desc",
+    }
+    if f["sort"] not in SORT_KEYS:
+        f["sort"] = "created_at"
+    if f["status"] in wf.STATUS_LABELS:
+        docs = [d for d in docs if d["status"] == f["status"]]
+    if f["type"] in wf.DOC_TYPES:
+        docs = [d for d in docs if d["type"] == f["type"]]
+    if f["q"]:
+        keyword = f["q"].lower()
+        docs = [d for d in docs if keyword in d["title"].lower() or keyword in d["code"].lower()
+                or keyword in d["submitter_name"].lower()]
+    if f["from"]:
+        docs = [d for d in docs if local_date(d["created_at"]) >= f["from"]]
+    if f["to"]:
+        docs = [d for d in docs if local_date(d["created_at"]) <= f["to"]]
+    if f["min"] is not None:
+        docs = [d for d in docs if d["amount"] >= f["min"]]
+    if f["max"] is not None:
+        docs = [d for d in docs if d["amount"] <= f["max"]]
+    docs = sorted(docs, key=SORT_KEYS[f["sort"]], reverse=f["dir"] == "desc")
+    return docs, f
+
+
+def waiting_days(doc: dict, now: datetime) -> int:
+    """Số ngày chứng từ đã nằm ở bước duyệt hiện tại."""
+    return (now - parse_iso(doc["updated_at"])).days
 
 
 def get_viewable_document(doc_id: str) -> dict:
@@ -342,30 +430,82 @@ def logout():
 @auth.login_required
 def dashboard():
     docs = visible_documents(g.user)
+    now = utcnow()
     todo = [d for d in docs if wf.can_decide(g.user, d)]
     mine = [d for d in docs if d["submitter"] == g.user["email"]]
     counts = {status: sum(1 for d in docs if d["status"] == status) for status in wf.STATUS_LABELS}
+    amounts = {status: sum(d["amount"] for d in docs if d["status"] == status)
+               for status in wf.STATUS_LABELS}
+
+    # Chứng từ chờ duyệt quá hạn, lâu nhất lên đầu
+    limit = current_app.config["OVERDUE_DAYS"]
+    overdue = sorted(((d, waiting_days(d, now)) for d in docs if d["status"] in PENDING),
+                     key=lambda item: item[1], reverse=True)
+    overdue = [item for item in overdue if item[1] >= limit]
+
+    # Số chứng từ và tổng tiền nộp trong 6 tháng gần nhất (theo giờ Việt Nam)
+    today = now.astimezone(VN_TZ).date()
+    months = []
+    year, month = today.year, today.month
+    for _ in range(6):
+        months.append({"key": (year, month), "label": f"{month:02d}/{year}", "count": 0, "amount": 0})
+        year, month = (year, month - 1) if month > 1 else (year - 1, 12)
+    months.reverse()
+    by_key = {m["key"]: m for m in months}
+    for d in docs:
+        created = local_date(d["created_at"])
+        bucket = by_key.get((created.year, created.month))
+        if bucket:
+            bucket["count"] += 1
+            bucket["amount"] += d["amount"]
+    peak = max((m["amount"] for m in months), default=0) or 1
+    for m in months:
+        # Chiều cao cột (đơn vị SVG); cột có dữ liệu luôn cao tối thiểu 3 để còn nhìn thấy
+        m["height"] = max(3, round(m["amount"] / peak * 120)) if m["amount"] else 0
+
     return render_template("dashboard.html", todo=todo, mine=mine[:8], counts=counts,
-                           total=len(docs))
+                           amounts=amounts, total=len(docs),
+                           total_amount=sum(d["amount"] for d in docs),
+                           overdue=overdue[:8], overdue_count=len(overdue), overdue_days=limit,
+                           months=months)
 
 
 @bp.get("/documents")
 @auth.login_required
 def list_documents():
-    docs = visible_documents(g.user)
-    status = request.args.get("status", "")
-    doc_type = request.args.get("type", "")
-    keyword = request.args.get("q", "").strip().lower()
-    if status in wf.STATUS_LABELS:
-        docs = [d for d in docs if d["status"] == status]
-    if doc_type in wf.DOC_TYPES:
-        docs = [d for d in docs if d["type"] == doc_type]
-    if keyword:
-        docs = [d for d in docs
-                if keyword in d["title"].lower() or keyword in d["code"].lower()
-                or keyword in d["submitter_name"].lower()]
-    return render_template("list.html", docs=docs, status=status, doc_type=doc_type,
-                           keyword=request.args.get("q", ""))
+    docs, f = filtered_documents()
+    pages = max(1, -(-len(docs) // PAGE_SIZE))
+    try:
+        page = min(max(1, int(request.args.get("page", "1"))), pages)
+    except ValueError:
+        page = 1
+    shown = docs[(page - 1) * PAGE_SIZE: page * PAGE_SIZE]
+    # Giữ nguyên bộ lọc khi bấm sắp xếp, chuyển trang hoặc xuất Excel
+    params = {key: value for key, value in request.args.items() if value and key != "page"}
+    return render_template("list.html", docs=shown, f=f, params=params, page=page, pages=pages,
+                           total=len(docs), total_amount=sum(d["amount"] for d in docs),
+                           first=(page - 1) * PAGE_SIZE + 1 if docs else 0,
+                           last=(page - 1) * PAGE_SIZE + len(shown))
+
+
+@bp.get("/documents/export.xlsx")
+@auth.login_required
+def export_documents():
+    """Xuất đúng danh sách đang lọc (không phân trang) ra Excel."""
+    docs, _ = filtered_documents()
+    headers = ["Số chứng từ", "Tiêu đề", "Loại", "Số tiền (đồng)", "Bộ phận", "Người nộp",
+               "Email người nộp", "Trạng thái", "Ngày nộp", "Cập nhật", "Diễn giải"]
+    to_text = current_app.jinja_env.filters["vntime"]
+    rows = [[d["code"], d["title"], wf.DOC_TYPES[d["type"]], d["amount"], d["department"],
+             d["submitter_name"], d["submitter"], wf.STATUS_LABELS[d["status"]],
+             to_text(d["created_at"]), to_text(d["updated_at"]), d.get("description", "")]
+            for d in docs]
+    data = build_xlsx(headers, rows, sheet_name="Chứng từ",
+                      widths=[16, 40, 20, 16, 22, 24, 30, 26, 17, 17, 40])
+    log("INFO", "Xuất danh sách chứng từ ra Excel", count=len(rows), actor=g.user["email"])
+    stamp = utcnow().astimezone(VN_TZ).strftime("%Y%m%d-%H%M")
+    return send_file(io.BytesIO(data), as_attachment=True, download_name=f"chung-tu-{stamp}.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 @bp.get("/documents/new")
@@ -422,9 +562,18 @@ def create_document():
 @auth.login_required
 def document_detail(doc_id):
     doc = get_viewable_document(doc_id)
+    # Mặc định xem phiên bản mới nhất; ?v=<số> để xem phiên bản cũ hơn
+    latest = doc["versions"][-1]
+    try:
+        wanted = int(request.args.get("v", latest["version"]))
+    except ValueError:
+        wanted = latest["version"]
+    current = next((v for v in doc["versions"] if v["version"] == wanted), latest)
     return render_template("detail.html", doc=doc, history=svc().repo.list_audit(doc_id),
                            can_decide=wf.can_decide(g.user, doc),
-                           can_resubmit=wf.can_resubmit(g.user, doc))
+                           can_resubmit=wf.can_resubmit(g.user, doc),
+                           current=current, previewable=current["content_type"] in PREVIEW_TYPES,
+                           waiting=waiting_days(doc, utcnow()) if doc["status"] in PENDING else None)
 
 
 @bp.post("/documents/<doc_id>/decision")
@@ -502,6 +651,24 @@ def download(doc_id, version):
     data = svc().storage.read(meta["object_name"])
     return send_file(io.BytesIO(data), mimetype=meta["content_type"], as_attachment=True,
                      download_name=meta["filename"])
+
+
+@bp.get("/documents/<doc_id>/file/<int:version>/preview")
+@auth.login_required
+def preview(doc_id, version):
+    """Hiển thị PDF/ảnh ngay trong trang chi tiết (khung iframe cùng nguồn)."""
+    doc = get_viewable_document(doc_id)
+    meta = next((v for v in doc["versions"] if v["version"] == version), None)
+    if meta is None or meta["content_type"] not in PREVIEW_TYPES:
+        abort(404)
+    data = svc().storage.read(meta["object_name"])
+    response = send_file(io.BytesIO(data), mimetype=meta["content_type"], as_attachment=False,
+                         download_name=meta["filename"])
+    # Chỉ trang của chính ứng dụng được nhúng tệp này; các trang khác vẫn bị chặn
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    response.headers["Content-Security-Policy"] = "frame-ancestors 'self'"
+    response.headers["Cache-Control"] = "private, max-age=300"
+    return response
 
 
 # --------------------------------------------------------------------------- thông báo
