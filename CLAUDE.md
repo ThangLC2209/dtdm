@@ -1,4 +1,8 @@
-# Hướng dẫn làm việc
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Hướng dẫn làm việc
 
 - Trao đổi, giải thích và báo cáo tiến độ với người dùng bằng tiếng Việt.
 - Viết kế hoạch triển khai, README, hướng dẫn cài đặt và triển khai Azure bằng tiếng Việt.
@@ -6,3 +10,48 @@
 - Giao diện ứng dụng dùng tiếng Việt có dấu.
 - Giữ tên biến, hàm, lớp và thuật ngữ kỹ thuật bằng tiếng Anh.
 - Bảo toàn chức năng nghiệp vụ hiện có khi thay đổi giao diện hoặc hạ tầng.
+- Mục tiêu triển khai là Microsoft Azure. Nhánh phát triển hiện tại: `feature/azure-deployment`.
+
+## Lệnh thường dùng
+
+```bash
+python -m venv .venv && . .venv/bin/activate      # Windows: .\.venv\Scripts\Activate.ps1
+pip install -r requirements-local.txt              # đủ để chạy local và toàn bộ test
+python -m pytest -q                                # toàn bộ test (không cần cloud)
+python -m pytest tests/test_app.py -q -k withdraw  # lọc theo tên test
+python -m pytest "tests/test_app.py::test_access_control[sql]" -q   # một test, một backend
+python scripts/seed_demo.py && python main.py      # chạy local: http://127.0.0.1:8080, AUTH_MODE=demo
+```
+
+Chạy thử chế độ mật khẩu: đặt `AUTH_MODE=password`, `ADMIN_EMAILS`, `ADMIN_BOOTSTRAP_CODE` (≥16 ký tự), `SECRET_KEY`. Dự án chưa cấu hình linter. `requirements.txt` (bản container) có thêm Azure SDK, `pyodbc`, `gunicorn` và các gói GCP cũ; test backend Azure không cần cài chúng vì SDK được import trễ hoặc được mock.
+
+Triển khai: `deploy/azure-deploy.ps1` (PowerShell, cần `az login`), hướng dẫn trong `docs/DEPLOY.md`. `deploy/deploy.sh` và `deploy/cleanup.sh` là script GCP cũ.
+
+## Kiến trúc
+
+**Một giao diện repository, ba backend.** `services.build_services(config)` chọn theo `BACKEND` và trả `Services(repo, storage, publisher)`: `backends/local.py` (JSON + thư mục tệp), `backends/azure.py` (Azure SQL, Blob, Service Bus), `backends/gcp.py` (bản cũ). Mọi repository nhận và trả về **cùng dạng dict** (ví dụ chứng từ có `versions` và `approvals` lồng bên trong, thời gian là chuỗi ISO UTC dạng `2026-11-16T03:00:00.000Z`). Routes, workflow và worker không biết backend nào đang chạy. Thêm phương thức repository thì phải thêm cho cả `LocalRepo` và `AzureSQLRepo`.
+
+**Luồng đổi trạng thái chứng từ** (nộp, duyệt, từ chối, rút lại, nộp lại):
+1. `workflow.py` chứa hàm thuần, trả về `(updates, audit, event)` và ném `WorkflowError` khi sai quy tắc. Không đọc ghi dữ liệu.
+2. Route bọc hàm workflow trong closure `change(doc)` trả `(updates, audit)` rồi gọi `repo.transition(doc_id, change)`. Repository đọc chứng từ có khóa dòng, gọi closure, ghi cập nhật và nhật ký trong cùng transaction. Sự kiện được giữ qua `events[:] = [event]` vì transaction có thể chạy lại.
+3. Sau khi commit, route gọi `publish(event)`. Lỗi phát sự kiện chỉ ghi log, không làm hỏng thao tác đã lưu.
+
+**Sự kiện thành thông báo.** `worker.handle_event(repo, event)` chọn người nhận (`worker.recipients`) và ghi thông báo với id `"{event_id}__{email}"`, nên giao lại sự kiện không tạo bản sao. Local gọi thẳng trong tiến trình; Azure đi qua Service Bus tới tiến trình riêng `python -m app.servicebus_worker`; GCP dùng Pub/Sub push vào `/internal/pubsub` (chỉ mở khi `ENABLE_WORKER`).
+
+**Azure SQL** (`backends/azure.py`, thiết kế trong `docs/DATABASE.md`): lược đồ chuẩn hóa, repository tự ghép lại dict. `transition` chỉ chèn phần tử mới ở cuối `versions`/`approvals`. Ràng buộc `CHECK` sinh từ `wf.STATUS_LABELS`/`wf.ACTION_LABELS`, và `upgrade_check_constraints` thay ràng buộc cũ khi khởi động. SQLAlchemy bỏ qua `with_for_update()` trên SQL Server, nên khóa dòng dùng gợi ý bảng (`documents_lock_query`, `counter_lock_query`). Khởi động sẽ từ chối nếu phát hiện lược đồ JSON cũ (cột `payload`); khi đó cần chạy `scripts/migrate_sql_schema.py`.
+
+**Xác thực và bảo mật** (`auth.py`, `routes.py`, `config.py`):
+- `AUTH_MODE` là `demo` (chỉ local), `password` hoặc `entra`. `config.validate_config` chặn khởi động khi chạy cloud với cấu hình không an toàn.
+- `before_request` gắn `g.user` và kiểm tra CSRF cho mọi POST (`session["csrf"]` so với trường form `csrf_token`), trừ `PUBLIC_ENDPOINTS`.
+- Đăng ký email quản trị cần `ADMIN_BOOTSTRAP_CODE`. Giới hạn thử sai (`throttle.py`, lưu trong `app.extensions["throttles"]`) nằm trong bộ nhớ từng tiến trình.
+- Quyền xem và duyệt luôn kiểm tra phía máy chủ bằng `wf.can_view`, `wf.can_decide`, `wf.can_withdraw`, `wf.can_resubmit`.
+
+## Khi thêm trạng thái hoặc hành động mới
+
+Cập nhật `STATUS_LABELS`/`ACTION_LABELS` trong `workflow.py`, thêm nhánh người nhận và nội dung trong `worker.py`, thêm class `status-<mã viết thường>` và `stat-<mã>` trong `app/static/style.css`, và kiểm tra số cột lưới `.stats` (dashboard hiển thị một ô cho mỗi trạng thái).
+
+## Test
+
+- Fixture `app` trong `tests/test_app.py` có tham số `local` và `sql`: mỗi test HTTP chạy với `LocalRepo` và với `AzureSQLRepo` trên SQLite (đã bật khóa ngoại). Lớp `Browser` tự gắn CSRF token; `pw_app` là app ở chế độ mật khẩu.
+- Cấu hình test truyền qua `create_app(overrides)`. Throttle có thuộc tính `clock` để test thay bằng đồng hồ giả, không dùng `sleep`.
+- Logic nghiệp vụ mới viết test thuần trong `tests/test_workflow.py` trước. Quy ước chi tiết ở skill `.claude/skills/test-conventions/SKILL.md`; quy trình duyệt ở `document-approval-workflow`; checklist triển khai ở `azure-deploy-checklist`.
