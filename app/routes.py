@@ -106,12 +106,15 @@ def security_headers(response):
 
 @bp.app_context_processor
 def inject_globals():
-    unread = 0
+    unread = pending_users = 0
     if g.get("user"):
         unread = sum(1 for n in svc().repo.list_notifications(g.user["email"]) if not n["read"])
+        if g.user["role"] == "admin":  # số tài khoản đăng ký đang chờ admin duyệt và phân bộ phận
+            pending_users = sum(1 for u in svc().repo.list_users() if u.get("status") == auth.PENDING)
     return {
         "user": g.get("user"),
         "unread": unread,
+        "pending_users": pending_users,
         "csrf_token": session.get("csrf", ""),
         "STATUS_LABELS": wf.STATUS_LABELS,
         "ROLES": wf.ROLES,
@@ -410,6 +413,8 @@ def register():
                 "registered_at": now_iso(),
             })
             log("NOTICE", "Đăng ký tài khoản mới", email=form["email"], admin=is_admin)
+            if not is_admin:
+                notify_admins_of_registration(form)
             if is_admin:
                 flash("Đã tạo tài khoản quản trị viên. Hãy đăng nhập.", "success")
             else:
@@ -417,6 +422,22 @@ def register():
                       "success")
             return redirect(url_for("main.login"))
     return render_template("register.html", form=form, min_length=auth.MIN_PASSWORD_LENGTH)
+
+
+def notify_admins_of_registration(form: dict) -> None:
+    """Email cho các quản trị viên đang hoạt động biết có người chờ duyệt; lỗi chỉ ghi log."""
+    mailer = svc().mailer
+    if mailer is None:
+        return
+    link = (current_app.config["PUBLIC_BASE_URL"] or request.url_root.rstrip("/")) + url_for("main.users")
+    body = (f"{form['name']} ({form['email']}) vừa đăng ký tài khoản và đang chờ bạn duyệt.\n"
+            f"Hãy duyệt và phân bộ phận, vai trò tại: {link}\n\nĐây là email tự động từ hệ thống Chứng từ số.")
+    for admin in svc().repo.list_users():
+        if admin["role"] == "admin" and admin.get("status", auth.ACTIVE) == auth.ACTIVE:
+            try:
+                mailer.send(admin["email"], "[Chứng từ số] Có nhân viên mới đăng ký chờ duyệt", body)
+            except Exception as exc:
+                log("ERROR", "Không gửi được email báo đăng ký mới", to=admin["email"], error=str(exc))
 
 
 FORGOT_MESSAGE = ("Nếu email này có tài khoản đang hoạt động, chúng tôi đã gửi hướng dẫn đặt lại "

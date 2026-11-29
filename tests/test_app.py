@@ -932,6 +932,7 @@ def test_forgot_password_does_not_reveal_which_emails_exist(mail_app):
     repo = mail_app.extensions["svc"].repo
     mailer = mail_app.extensions["svc"].mailer
     register(Browser(mail_app), NEW)  # đang chờ duyệt, chưa dùng được
+    mailer.sent.clear()  # bỏ email báo admin có người đăng ký
     answers = []
     for email in (BOSS, "khong-ton-tai@congty.vn", NEW):
         resp = forgot(Browser(mail_app), email)
@@ -1090,3 +1091,17 @@ def test_register_ignores_posted_department_and_admin_assigns_it(pw_app):
     assert 'name="department"' not in browser.client.get("/register").get_data(as_text=True)
     user = pw_app.extensions["svc"].repo.get_user("moi@congty.vn")
     assert user["department"] == wf.DEPARTMENTS[0] and user["department"] != "Kỹ thuật"
+
+
+def test_registration_notifies_admins_by_email_and_nav_badge(pw_app):
+    assert register(Browser(pw_app), BOSS).status_code == 302   # quản trị viên đầu tiên
+    mailer = FakeMailer()
+    pw_app.extensions["svc"].mailer = mailer
+    assert register(Browser(pw_app), "moi@congty.vn").status_code == 302
+    assert [m["to"] for m in mailer.sent] == [BOSS]
+    assert "moi@congty.vn" in mailer.sent[0]["body"] and "/admin/users" in mailer.sent[0]["body"]
+    pw_app.extensions["svc"].mailer = FakeMailer(fail=True)
+    assert register(Browser(pw_app), "hai@congty.vn").status_code == 302  # lỗi email không chặn đăng ký
+    admin = Browser(pw_app)
+    admin.post("/login", {"email": BOSS, "password": "matkhau-123"})
+    assert 'aria-label="2 tài khoản chờ duyệt"' in admin.client.get("/").get_data(as_text=True)
