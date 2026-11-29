@@ -20,6 +20,12 @@ param(
   # Chỉ cần khi AuthMode = entra (App registration single-tenant)
   [string]$EntraClientId = "",
   [SecureString]$EntraClientSecret,
+  # Gửi email (thông báo chứng từ, quên mật khẩu). Cần Azure Communication Services Email đã tạo
+  # sẵn (xem docs/DEPLOY.md, mục "Gửi email"). Bỏ trống: hệ thống chạy không gửi email.
+  [string]$MailSender = "",
+  [SecureString]$AcsEmailConnectionString,
+  # Địa chỉ công khai dùng trong liên kết email; bỏ trống thì suy ra từ Container Apps Environment
+  [string]$PublicBaseUrl = "",
   [string]$ImageTag = (Get-Date -Format "yyyyMMddHHmmss")
 )
 $ErrorActionPreference = "Stop"
@@ -42,6 +48,11 @@ function Step($text) { Write-Host "`n==> $text" -ForegroundColor Cyan }
 if ($AuthMode -eq "entra" -and (-not $EntraClientId -or -not $EntraClientSecret)) {
   throw "AuthMode=entra cần -EntraClientId và -EntraClientSecret."
 }
+
+if (([bool]$MailSender) -ne ([bool]$AcsEmailConnectionString)) {
+  throw "Gửi email cần cả -MailSender và -AcsEmailConnectionString (hoặc bỏ cả hai)."
+}
+$MailEnabled = [bool]$MailSender
 
 # ------------------------------------------------------------------ chuẩn bị
 Step "Chọn subscription và cài extension"
@@ -211,6 +222,12 @@ if ($AuthMode -eq "entra") {
   Invoke-Az keyvault secret set --vault-name $Names.KeyVault --name entra-client-secret --value $plain -o none
   $Secrets += "entra-client-secret=keyvaultref:${KvUri}secrets/entra-client-secret,identityref:$($Identity.id)"
 }
+if ($MailEnabled) {
+  $acsPlain = [Runtime.InteropServices.Marshal]::PtrToStringAuto(
+    [Runtime.InteropServices.Marshal]::SecureStringToBSTR($AcsEmailConnectionString))
+  Invoke-Az keyvault secret set --vault-name $Names.KeyVault --name acs-email-connection-string --value $acsPlain -o none
+  $Secrets += "acs-email-connection-string=keyvaultref:${KvUri}secrets/acs-email-connection-string,identityref:$($Identity.id)"
+}
 
 # ------------------------------------------------------------------ container apps
 Step "Container Apps Environment (kèm Log Analytics)"
@@ -232,6 +249,16 @@ $EnvVars = @(
 )
 if ($AuthMode -eq "password") {
   $EnvVars += "ADMIN_BOOTSTRAP_CODE=secretref:admin-bootstrap-code"
+}
+if ($MailEnabled) {
+  if (-not $PublicBaseUrl) {
+    # Địa chỉ app ngoài có dạng <tên app>.<defaultDomain của environment>; biết trước khi tạo app
+    $DefaultDomain = Invoke-Az containerapp env show --name $Names.Env --resource-group $ResourceGroup `
+      --query properties.defaultDomain -o tsv
+    $PublicBaseUrl = "https://$($Names.Web).$DefaultDomain"
+  }
+  $EnvVars += "MAIL_BACKEND=acs", "MAIL_SENDER=$MailSender", "PUBLIC_BASE_URL=$PublicBaseUrl",
+              "ACS_EMAIL_CONNECTION_STRING=secretref:acs-email-connection-string"
 }
 if ($AuthMode -eq "entra") {
   $EnvVars += "AZURE_TENANT_ID=$TenantId", "AZURE_CLIENT_ID=$EntraClientId",
@@ -284,6 +311,12 @@ if (-not $SqlGranted) {
   Write-Host "Azure Portal > SQL database '$($Names.SqlDb)' > Query editor (đăng nhập bằng $($Me.upn)), chạy:"
   Write-Host $GrantSql
   Write-Host "Sau đó khởi động lại: az containerapp revision restart (hoặc chạy lại script này)."
+}
+if ($MailEnabled) {
+  Write-Host "`nEmail: gửi qua Azure Communication Services từ $MailSender; liên kết trong email dùng $PublicBaseUrl."
+  Write-Host "Nếu địa chỉ trên khác với Địa chỉ ứng dụng ở trên, chạy lại script với -PublicBaseUrl <địa chỉ đúng>."
+} else {
+  Write-Host "`nEmail đang tắt (chưa truyền -MailSender và -AcsEmailConnectionString): không có thông báo email và không có chức năng quên mật khẩu."
 }
 if ($AuthMode -eq "password") {
   Write-Host "`nTạo tài khoản quản trị đầu tiên:" -ForegroundColor Yellow

@@ -36,7 +36,7 @@ Triển khai: `deploy/azure-deploy.ps1` (PowerShell, cần `az login`), hướng
 2. Route bọc hàm workflow trong closure `change(doc)` trả `(updates, audit)` rồi gọi `repo.transition(doc_id, change)`. Repository đọc chứng từ có khóa dòng, gọi closure, ghi cập nhật và nhật ký trong cùng transaction. Sự kiện được giữ qua `events[:] = [event]` vì transaction có thể chạy lại.
 3. Sau khi commit, route gọi `publish(event)`. Lỗi phát sự kiện chỉ ghi log, không làm hỏng thao tác đã lưu.
 
-**Sự kiện thành thông báo.** `worker.handle_event(repo, event)` chọn người nhận (`worker.recipients`) và ghi thông báo với id `"{event_id}__{email}"`, nên giao lại sự kiện không tạo bản sao. Local gọi thẳng trong tiến trình; Azure đi qua Service Bus tới tiến trình riêng `python -m app.servicebus_worker`; GCP dùng Pub/Sub push vào `/internal/pubsub` (chỉ mở khi `ENABLE_WORKER`).
+**Sự kiện thành thông báo.** `worker.handle_event(repo, event, mailer, base_url)` chọn người nhận (`worker.recipients`) và ghi thông báo với id `"{event_id}__{email}"`, nên giao lại sự kiện không tạo bản sao. `repo.add_notification` trả `True` khi tạo mới; email (`app/mailer.py`, `MAIL_BACKEND` none|console|acs) chỉ gửi cho thông báo mới và lỗi gửi chỉ ghi log. `Services.mailer` là `None` khi tắt email. Local gọi thẳng trong tiến trình; Azure đi qua Service Bus tới tiến trình riêng `python -m app.servicebus_worker`; GCP dùng Pub/Sub push vào `/internal/pubsub` (chỉ mở khi `ENABLE_WORKER`).
 
 **Azure SQL** (`backends/azure.py`, thiết kế trong `docs/DATABASE.md`): lược đồ chuẩn hóa, repository tự ghép lại dict. `transition` chỉ chèn phần tử mới ở cuối `versions`/`approvals`. Ràng buộc `CHECK` sinh từ `wf.STATUS_LABELS`/`wf.ACTION_LABELS`, và `upgrade_check_constraints` thay ràng buộc cũ khi khởi động. SQLAlchemy bỏ qua `with_for_update()` trên SQL Server, nên khóa dòng dùng gợi ý bảng (`documents_lock_query`, `counter_lock_query`). Khởi động sẽ từ chối nếu phát hiện lược đồ JSON cũ (cột `payload`); khi đó cần chạy `scripts/migrate_sql_schema.py`.
 
@@ -44,6 +44,7 @@ Triển khai: `deploy/azure-deploy.ps1` (PowerShell, cần `az login`), hướng
 - `AUTH_MODE` là `demo` (chỉ local), `password` hoặc `entra`. `config.validate_config` chặn khởi động khi chạy cloud với cấu hình không an toàn.
 - `before_request` gắn `g.user` và kiểm tra CSRF cho mọi POST (`session["csrf"]` so với trường form `csrf_token`), trừ `PUBLIC_ENDPOINTS`.
 - Đăng ký email quản trị cần `ADMIN_BOOTSTRAP_CODE`. Giới hạn thử sai (`throttle.py`, lưu trong `app.extensions["throttles"]`) nằm trong bộ nhớ từng tiến trình.
+- Quên mật khẩu (`/forgot-password`, `/reset-password/<token>`) chỉ bật ở chế độ `password` khi có mailer. Token lưu dạng băm SHA-256 qua `repo.create_password_reset`/`consume_password_reset` (dùng một lần). Liên kết trong email dựng từ `PUBLIC_BASE_URL`, không từ header `Host`; trên cloud cấu hình thiếu giá trị này bị chặn khởi động.
 - Quyền xem và duyệt luôn kiểm tra phía máy chủ bằng `wf.can_view`, `wf.can_decide`, `wf.can_withdraw`, `wf.can_resubmit`.
 
 ## Khi thêm trạng thái hoặc hành động mới
@@ -53,5 +54,5 @@ Cập nhật `STATUS_LABELS`/`ACTION_LABELS` trong `workflow.py`, thêm nhánh n
 ## Test
 
 - Fixture `app` trong `tests/test_app.py` có tham số `local` và `sql`: mỗi test HTTP chạy với `LocalRepo` và với `AzureSQLRepo` trên SQLite (đã bật khóa ngoại). Lớp `Browser` tự gắn CSRF token; `pw_app` là app ở chế độ mật khẩu.
-- Cấu hình test truyền qua `create_app(overrides)`. Throttle có thuộc tính `clock` để test thay bằng đồng hồ giả, không dùng `sleep`.
+- Cấu hình test truyền qua `create_app(overrides)`. Test thay `app.extensions["svc"].mailer` bằng `FakeMailer` (trong `tests/test_app.py`) để kiểm tra email. Throttle có thuộc tính `clock` để test thay bằng đồng hồ giả, không dùng `sleep`.
 - Logic nghiệp vụ mới viết test thuần trong `tests/test_workflow.py` trước. Quy ước chi tiết ở skill `.claude/skills/test-conventions/SKILL.md`; quy trình duyệt ở `document-approval-workflow`; checklist triển khai ở `azure-deploy-checklist`.

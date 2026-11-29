@@ -20,6 +20,20 @@ def validate_config(config: dict) -> None:
     if config["AUTH_MODE"] == "password" and len(config.get("ADMIN_BOOTSTRAP_CODE") or "") < MIN_BOOTSTRAP_CODE_LENGTH:
         errors.append(f"AUTH_MODE=password cần ADMIN_BOOTSTRAP_CODE (tối thiểu {MIN_BOOTSTRAP_CODE_LENGTH} "
                       "ký tự) để chỉ người triển khai tạo được quản trị viên đầu tiên.")
+    mail = config.get("MAIL_BACKEND", "none")
+    if mail == "console":
+        errors.append("MAIL_BACKEND=console không được dùng trên cloud vì log sẽ chứa liên kết "
+                      "đặt lại mật khẩu; hãy dùng 'acs' hoặc 'none'.")
+    elif mail == "acs":
+        if not config.get("MAIL_SENDER"):
+            errors.append("MAIL_BACKEND=acs cần MAIL_SENDER (địa chỉ gửi đã xác minh trong ACS).")
+        if not (config.get("ACS_EMAIL_CONNECTION_STRING") or config.get("ACS_EMAIL_ENDPOINT")):
+            errors.append("MAIL_BACKEND=acs cần ACS_EMAIL_CONNECTION_STRING hoặc ACS_EMAIL_ENDPOINT.")
+    elif mail != "none":
+        errors.append("MAIL_BACKEND phải là 'none' hoặc 'acs' khi chạy trên cloud.")
+    if mail != "none" and not (config.get("PUBLIC_BASE_URL") or "").startswith("https://"):
+        # Liên kết trong email không được dựng từ header Host của người gửi yêu cầu (có thể giả mạo)
+        errors.append("Gửi email cần PUBLIC_BASE_URL dạng https://... để dựng liên kết trong email.")
     if errors:
         raise RuntimeError("Cấu hình không hợp lệ: " + " ".join(errors))
 
@@ -54,6 +68,14 @@ def load_config() -> dict:
         "ADMIN_BOOTSTRAP_CODE": env("ADMIN_BOOTSTRAP_CODE", ""),
         # Tin X-Forwarded-* của ingress (1 tầng proxy) để lấy đúng IP và giao thức thật
         "TRUST_PROXY": env("TRUST_PROXY", "1" if backend in ("azure", "gcp") else "0") == "1",
+        # Gửi email: none | console (chỉ chạy máy local) | acs (Azure Communication Services)
+        "MAIL_BACKEND": env("MAIL_BACKEND", "console" if backend == "local" else "none"),
+        "MAIL_SENDER": env("MAIL_SENDER", ""),
+        "ACS_EMAIL_CONNECTION_STRING": env("ACS_EMAIL_CONNECTION_STRING"),  # lấy từ Key Vault
+        "ACS_EMAIL_ENDPOINT": env("ACS_EMAIL_ENDPOINT"),  # dùng managed identity thay chuỗi kết nối
+        # Địa chỉ công khai của ứng dụng, dùng dựng liên kết trong email (https://...)
+        "PUBLIC_BASE_URL": env("PUBLIC_BASE_URL", "").rstrip("/"),
+        "RESET_TOKEN_MINUTES": int(env("RESET_TOKEN_MINUTES", "30")),
         "LEVEL2_THRESHOLD": int(env("LEVEL2_THRESHOLD", "20000000")),
         # Chứng từ chờ duyệt lâu hơn số ngày này được đánh dấu quá hạn trên trang tổng quan
         "OVERDUE_DAYS": int(env("OVERDUE_DAYS", "3")),

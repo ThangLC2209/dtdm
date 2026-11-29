@@ -106,12 +106,14 @@ class FirestoreRepo:
         return [s.to_dict() for s in query.stream()]
 
     # ---- thông báo ----
-    def add_notification(self, n: dict) -> None:
+    def add_notification(self, n: dict) -> bool:
         # Id của thông báo được suy ra từ id sự kiện. Pub/Sub có thể giao lại tin
         # (at-least-once); lần sau thấy tài liệu đã có thì bỏ qua: thao tác idempotent.
         ref = self.db.collection("notifications").document(n["id"])
-        if not ref.get().exists:
-            ref.set(n)
+        if ref.get().exists:
+            return False
+        ref.set(n)
+        return True
 
     def list_notifications(self, email: str, limit: int = 50) -> list[dict]:
         query = self.db.collection("notifications").where(filter=FieldFilter("to", "==", email))

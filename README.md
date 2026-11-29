@@ -18,10 +18,11 @@
 - Tổng quan: số chứng từ và tổng tiền theo trạng thái, biểu đồ 6 tháng gần nhất, danh sách chứng từ chờ duyệt quá hạn (`OVERDUE_DAYS`, mặc định 3 ngày).
 - **Báo cáo năm** theo bộ phận và theo tháng (số chứng từ, tổng tiền, tiền đã duyệt, số theo từng trạng thái), xuất Excel. Dành cho quản trị viên và kế toán trưởng.
 - Thông báo trong ứng dụng và nhật ký kiểm toán cho mọi thao tác.
+- **Thông báo qua email** tới đúng người cần xử lý (cùng nội dung với thông báo trong ứng dụng, kèm liên kết mở chứng từ). Bật khi cấu hình dịch vụ gửi email; mỗi sự kiện chỉ gửi một email dù bị giao lại.
 
 **Người dùng và bảo mật**
 - Ba chế độ đăng nhập: `demo` (chỉ chạy local), `password` (email và mật khẩu, mặc định khi triển khai), `entra` (Microsoft Entra ID).
-- Ở chế độ `password`: nhân viên tự đăng ký và chờ duyệt; quản trị viên duyệt, khóa, mở khóa; **quản trị viên đặt mật khẩu tạm** khi thêm người dùng và **đặt lại mật khẩu** khi người dùng quên; người dùng **tự đổi mật khẩu**.
+- Ở chế độ `password`: nhân viên tự đăng ký và chờ duyệt; quản trị viên duyệt, khóa, mở khóa; **quản trị viên đặt mật khẩu tạm** khi thêm người dùng và **đặt lại mật khẩu** khi người dùng quên; người dùng **tự đổi mật khẩu**; khi đã bật email, người dùng **tự quên mật khẩu** qua liên kết gửi về email (hiệu lực `RESET_TOKEN_MINUTES` phút, dùng một lần, mỗi email tối đa 3 yêu cầu mỗi giờ).
 - Quản trị viên đầu tiên chỉ tạo được khi có **mã khởi tạo** (`ADMIN_BOOTSTRAP_CODE`, trên Azure nằm trong Key Vault).
 - Chống dò mật khẩu: một email bị chặn 15 phút sau 10 lần sai, một IP sau 30 lần sai; một IP chỉ được gửi 10 lượt đăng ký mỗi giờ.
 - Phân quyền kiểm tra phía máy chủ, CSRF token cho mọi form, header bảo mật, cookie `Secure` khi chạy cloud.
@@ -52,6 +53,7 @@ app/
   servicebus_worker.py      Tiến trình worker trên Azure: đọc Service Bus, tạo thông báo
   reports.py                Tổng hợp báo cáo theo bộ phận và tháng (hàm thuần)
   throttle.py               Giới hạn số lần thử sai theo cửa sổ trượt
+  mailer.py                 Gửi email: none | console (local) | acs (Azure Communication Services)
   xlsx.py                   Sinh tệp Excel không cần thư viện ngoài
   backends/
     local.py                JSON + thư mục tệp (phát triển, test)
@@ -94,7 +96,9 @@ python main.py
 3. Quản trị viên vào **Người dùng**, chọn vai trò và bộ phận rồi bấm **Duyệt**. Ở đây cũng khóa, mở khóa và đặt lại mật khẩu.
 4. Người dùng đăng nhập tại `/login`, đổi mật khẩu bằng biểu tượng chìa khóa ở góc dưới thanh bên.
 
-Mật khẩu chỉ lưu dạng băm (Werkzeug `scrypt`). Chưa có chức năng tự khôi phục mật khẩu qua email; người quên mật khẩu nhờ quản trị viên đặt lại.
+Mật khẩu chỉ lưu dạng băm (Werkzeug `scrypt`).
+
+**Email khi chạy local:** mặc định `MAIL_BACKEND=console`, hệ thống không gửi thật mà ghi nội dung email (kể cả liên kết đặt lại mật khẩu) ra log của tiến trình, nên bấm **Quên mật khẩu?** ở trang đăng nhập rồi copy liên kết từ log để thử. Đặt `MAIL_BACKEND=none` để tắt hẳn email và chức năng quên mật khẩu.
 
 ### Chạy kiểm thử
 
@@ -128,7 +132,8 @@ Script tạo toàn bộ hạ tầng (tên có tiền tố tự sinh, chạy lạ
 Sau khi chạy xong:
 
 1. **Cấp quyền Azure SQL cho managed identity.** Nếu máy có `sqlcmd`, script tự làm. Nếu không, chạy đoạn T-SQL script in ra trong Azure Portal > SQL database > Query editor, rồi chạy lại script.
-2. **Tạo quản trị viên đầu tiên:** lấy mã bằng `az keyvault secret show --vault-name <tiền-tố>-kv --name admin-bootstrap-code --query value -o tsv`, rồi đăng ký tại `https://<địa-chỉ>/register` bằng email trong `-AdminEmails` kèm mã đó.
+2. **Bật email (tùy chọn):** tạo Azure Communication Services Email rồi chạy lại script với `-MailSender` và `-AcsEmailConnectionString` (xem [docs/DEPLOY.md](docs/DEPLOY.md), mục "Gửi email"). Không bật thì hệ thống chạy bình thường nhưng không có email và không có chức năng quên mật khẩu; quản trị viên vẫn đặt lại mật khẩu giúp người dùng.
+3. **Tạo quản trị viên đầu tiên:** lấy mã bằng `az keyvault secret show --vault-name <tiền-tố>-kv --name admin-bootstrap-code --query value -o tsv`, rồi đăng ký tại `https://<địa-chỉ>/register` bằng email trong `-AdminEmails` kèm mã đó.
 
 Mặc định dùng `AUTH_MODE=password`. Để dùng Microsoft Entra ID: thêm `-AuthMode entra -EntraClientId <client-id> -EntraClientSecret (Read-Host -AsSecureString)`, rồi thêm Redirect URI script in ra (`https://<địa-chỉ>/auth/callback`) vào App registration dạng single-tenant.
 
@@ -145,6 +150,11 @@ Script đã đặt sẵn các biến này. Bảng dùng khi cần cấu hình ta
 | `SECRET_KEY` | Khóa ký session cookie ngẫu nhiên, tối thiểu 32 ký tự |
 | `ADMIN_EMAILS` | Email quản trị khởi tạo, cách nhau bằng dấu phẩy |
 | `ADMIN_BOOTSTRAP_CODE` | Chỉ cho `AUTH_MODE=password`: mã (tối thiểu 16 ký tự) phải nhập khi đăng ký email quản trị |
+| `MAIL_BACKEND` | `none` (mặc định khi chạy cloud), `acs`, hoặc `console` (mặc định khi chạy local; bị chặn trên cloud vì log chứa liên kết đặt lại mật khẩu) |
+| `MAIL_SENDER` | Địa chỉ gửi đã xác minh trong ACS, ví dụ `DoNotReply@<guid>.azurecomm.net` (khi `MAIL_BACKEND=acs`) |
+| `ACS_EMAIL_CONNECTION_STRING` | Chuỗi kết nối ACS, lấy từ Key Vault. Hoặc dùng `ACS_EMAIL_ENDPOINT` để xác thực bằng managed identity |
+| `PUBLIC_BASE_URL` | Địa chỉ công khai `https://...` dùng dựng liên kết trong email; bắt buộc khi gửi email trên cloud vì không được tin header `Host` |
+| `RESET_TOKEN_MINUTES` | Thời hạn liên kết đặt lại mật khẩu; mặc định `30` |
 | `TRUST_PROXY` | `1` để tin `X-Forwarded-*` của ingress (IP và https thật); mặc định `1` khi chạy cloud |
 | `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` | App registration Entra (chỉ khi `AUTH_MODE=entra`) |
 | `AZURE_REDIRECT_URI` | URL callback tuyệt đối, ví dụ `https://<host>/auth/callback` |
@@ -158,7 +168,7 @@ Script đã đặt sẵn các biến này. Bảng dùng khi cần cấu hình ta
 | `LEVEL2_THRESHOLD` | Hạn mức duyệt cấp 2; mặc định `20000000` |
 | `OVERDUE_DAYS` | Số ngày chờ duyệt bị coi là quá hạn; mặc định `3` |
 
-Khi chạy cloud (`BACKEND` khác `local`), ứng dụng **từ chối khởi động** nếu `SECRET_KEY` chưa đặt hoặc ngắn hơn 32 ký tự, nếu `AUTH_MODE=demo`, hoặc nếu chế độ `password` thiếu `ADMIN_EMAILS` hay `ADMIN_BOOTSTRAP_CODE`.
+Khi chạy cloud (`BACKEND` khác `local`), ứng dụng **từ chối khởi động** nếu `SECRET_KEY` chưa đặt hoặc ngắn hơn 32 ký tự, nếu `AUTH_MODE=demo`, hoặc nếu chế độ `password` thiếu `ADMIN_EMAILS` hay `ADMIN_BOOTSTRAP_CODE`, hoặc nếu bật gửi email mà thiếu `MAIL_SENDER`, thông tin xác thực ACS hay `PUBLIC_BASE_URL` dạng https.
 
 ## Dành cho thành viên mới
 
@@ -176,7 +186,7 @@ Khi chạy cloud (`BACKEND` khác `local`), ứng dụng **từ chối khởi đ
 4. Thêm trạng thái hoặc hành động mới: cập nhật `STATUS_LABELS` hoặc `ACTION_LABELS`, thêm nhánh người nhận trong `worker.py`, thêm màu `status-<mã>` trong `style.css`. Ràng buộc CHECK của Azure SQL tự cập nhật nhờ `upgrade_check_constraints`.
 5. Chạy `python -m pytest -q` và chỉ báo "xong" khi toàn bộ test qua.
 
-**Lưu ý vận hành:** bộ đếm chống dò mật khẩu nằm trong bộ nhớ từng tiến trình, nên khi chạy nhiều bản giới hạn thực tế là bội số của các con số ở trên. Danh sách và báo cáo đang lọc, tổng hợp bằng Python sau khi tải toàn bộ chứng từ: ổn với dữ liệu nhỏ và vừa, sẽ chậm dần khi số chứng từ lớn (chưa đo ngưỡng cụ thể).
+**Lưu ý vận hành:** email gửi theo kiểu "gửi rồi bỏ qua": hệ thống chỉ gửi yêu cầu tới ACS, không biết email có tới hộp thư hay không, và lỗi gửi chỉ ghi log (thông báo trong ứng dụng vẫn lưu). Liên kết đặt lại mật khẩu không đăng xuất các phiên đang mở của tài khoản (phiên lưu trong cookie, chưa có kho phiên phía máy chủ). Người dùng chưa có tùy chọn tắt email thông báo.  bộ đếm chống dò mật khẩu nằm trong bộ nhớ từng tiến trình, nên khi chạy nhiều bản giới hạn thực tế là bội số của các con số ở trên. Danh sách và báo cáo đang lọc, tổng hợp bằng Python sau khi tải toàn bộ chứng từ: ổn với dữ liệu nhỏ và vừa, sẽ chậm dần khi số chứng từ lớn (chưa đo ngưỡng cụ thể).
 
 ## Việc còn lại
 
@@ -184,7 +194,6 @@ Theo thứ tự đề xuất:
 
 | Việc | Ghi chú |
 | --- | --- |
-| Thông báo qua email | Cần chọn dịch vụ gửi mail, ví dụ Azure Communication Services. Khi có, làm thêm khôi phục mật khẩu tự phục vụ |
 | Quét virus tệp tải lên | Ví dụ Microsoft Defender for Storage. Hiện chỉ kiểm tra đuôi và chữ ký đầu tệp |
 | Lọc, phân trang, tổng hợp bằng SQL | Cần khi dữ liệu lớn |
 | Bộ đếm chống dò mật khẩu dùng chung | Lưu trong database hoặc Redis để chính xác khi chạy nhiều bản |

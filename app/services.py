@@ -18,8 +18,13 @@ DEMO_USERS = [
 ]
 
 
+def to_iso(moment: datetime) -> str:
+    """datetime có múi giờ -> chuỗi ISO UTC cố định độ rộng (so sánh chuỗi cho đúng thứ tự thời gian)."""
+    return moment.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    return to_iso(datetime.now(timezone.utc))
 
 
 def log(severity: str, message: str, **fields) -> None:
@@ -32,10 +37,13 @@ class Services:
     repo: object
     storage: object
     publisher: object
+    mailer: object = None  # None: không gửi email (xem app/mailer.py)
 
 
 def build_services(config: dict) -> Services:
+    from .mailer import build_mailer  # import trễ: mailer.py dùng log() của module này
     backend = config["BACKEND"]
+    services = Services(repo=None, storage=None, publisher=None, mailer=build_mailer(config))
     if backend == "azure":
         from .backends.azure import AzureBlobStorage, AzureSQLRepo, AzureServiceBusPublisher
         repo = AzureSQLRepo(config["AZURE_SQL_URL"])
@@ -53,11 +61,14 @@ def build_services(config: dict) -> Services:
         from .backends import local
         repo = local.LocalRepo(config["DATA_DIR"])
         storage = local.LocalStorage(config["DATA_DIR"])
-        publisher = local.LocalPublisher(lambda event: worker.handle_event(repo, event))
+        # Đọc services.mailer lúc gọi (không chụp sẵn) để test có thể thay bộ gửi email
+        publisher = local.LocalPublisher(
+            lambda event: worker.handle_event(repo, event, services.mailer, config["PUBLIC_BASE_URL"]))
 
     if config["AUTH_MODE"] == "demo" and not config["ENABLE_WORKER"] and not repo.list_users():
         for email, name, role, department in DEMO_USERS:
             repo.upsert_user({"email": email, "name": name, "role": role,
                               "department": department})
         log("INFO", "Đã tạo dữ liệu người dùng mẫu cho chế độ demo", count=len(DEMO_USERS))
-    return Services(repo=repo, storage=storage, publisher=publisher)
+    services.repo, services.storage, services.publisher = repo, storage, publisher
+    return services

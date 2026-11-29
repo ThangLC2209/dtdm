@@ -19,7 +19,7 @@ class LocalRepo:
         self._path = os.path.join(data_dir, "db.json")
         self._lock = threading.RLock()
         self._db = {"users": {}, "documents": {}, "audit_log": [], "notifications": {},
-                    "counters": {}}
+                    "counters": {}, "password_resets": {}}
         if os.path.exists(self._path):
             with open(self._path, encoding="utf-8") as f:
                 self._db.update(json.load(f))
@@ -97,11 +97,15 @@ class LocalRepo:
         return sorted(rows, key=lambda r: r["at"], reverse=True)[:limit]
 
     # ---- thông báo ----
-    def add_notification(self, n: dict) -> None:
+    def add_notification(self, n: dict) -> bool:
+        """Trả về True nếu thông báo mới được tạo, False nếu đã có (giao lại sự kiện)."""
         with self._lock:
             # Khóa theo id nên ghi trùng (Pub/Sub giao lại tin) không tạo bản sao
-            self._db["notifications"].setdefault(n["id"], copy.deepcopy(n))
+            if n["id"] in self._db["notifications"]:
+                return False
+            self._db["notifications"][n["id"]] = copy.deepcopy(n)
             self._save()
+            return True
 
     def list_notifications(self, email: str, limit: int = 50) -> list[dict]:
         with self._lock:
@@ -115,6 +119,26 @@ class LocalRepo:
                 if n["to"] == email:
                     n["read"] = True
             self._save()
+
+    # ---- đặt lại mật khẩu ----
+    def create_password_reset(self, email: str, token_hash: str, expires_at: str, now: str) -> None:
+        """Mỗi tài khoản chỉ có một liên kết còn hiệu lực: tạo mới thì liên kết cũ mất tác dụng.
+        Token được lưu dưới dạng băm, nên lộ dữ liệu cũng không dùng được liên kết."""
+        with self._lock:
+            resets = self._db["password_resets"]
+            for key in [k for k, r in resets.items() if r["email"] == email or r["expires_at"] <= now]:
+                del resets[key]  # dọn luôn các liên kết đã hết hạn
+            resets[token_hash] = {"email": email, "expires_at": expires_at}
+            self._save()
+
+    def consume_password_reset(self, token_hash: str, now: str) -> str | None:
+        """Dùng token một lần: trả về email nếu còn hiệu lực, ngược lại None."""
+        with self._lock:
+            reset = self._db["password_resets"].pop(token_hash, None)
+            if reset is None:
+                return None
+            self._save()
+            return reset["email"] if reset["expires_at"] > now else None
 
 
 class LocalStorage:

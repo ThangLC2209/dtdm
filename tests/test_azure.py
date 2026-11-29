@@ -227,6 +227,105 @@ def test_worker_creates_notifications_from_event(repo):
     assert len(repo.list_notifications("sep@congty.vn")) == 1
 
 
+class RecordingMailer:
+    def __init__(self):
+        self.sent = []
+
+    def send(self, to, subject, body):
+        self.sent.append((to, subject, body))
+
+
+SUBMITTED = {"id": "e1", "type": "document.submitted", "doc_id": "d1", "code": "CT-1", "title": "Hóa đơn",
+             "department": "Kỹ thuật", "submitter": "an@congty.vn", "status": "PENDING_L1",
+             "actor": "an@congty.vn", "actor_name": "An", "comment": "", "at": "2026-11-28T00:00:00.000Z"}
+
+
+def test_worker_emails_only_newly_created_notifications(repo):
+    make_doc(repo)
+    mailer = RecordingMailer()
+    worker.handle_event(repo, SUBMITTED, mailer, "https://ct.example.com")
+    worker.handle_event(repo, SUBMITTED, mailer, "https://ct.example.com")  # giao lại
+    [(to, subject, body)] = mailer.sent  # không gửi email lần hai
+    assert to == "sep@congty.vn" and "CT-1" in subject
+    assert "https://ct.example.com/documents/d1" in body
+
+
+def test_worker_skips_email_for_locked_accounts(repo):
+    make_doc(repo)
+    repo.upsert_user({**SEP, "status": "rejected"})
+    mailer = RecordingMailer()
+    assert worker.handle_event(repo, SUBMITTED, mailer) == 1  # vẫn có thông báo trong ứng dụng
+    assert mailer.sent == []
+
+
+def test_worker_survives_a_failing_mailer(repo):
+    class Broken:
+        def send(self, *args):
+            raise RuntimeError("hết hạn mức gửi")
+    make_doc(repo)
+    assert worker.handle_event(repo, SUBMITTED, Broken()) == 1
+    assert len(repo.list_notifications("sep@congty.vn")) == 1
+
+
+def test_email_subject_matches_each_event_type():
+    base = {**SUBMITTED, "submitter": "an@congty.vn"}
+    assert "cấp 2" in worker.subject_for({**base, "type": "document.forwarded"}, "ketoan@congty.vn")
+    assert "cấp 1" in worker.subject_for({**base, "type": "document.forwarded"}, "an@congty.vn")
+    assert "rút lại" in worker.subject_for({**base, "type": "document.withdrawn"}, "x@congty.vn")
+    assert "từ chối" in worker.subject_for({**base, "type": "document.rejected"}, "x@congty.vn")
+
+
+def test_password_reset_token_is_single_use_and_expires(repo, tmp_path):
+    from app.backends.local import LocalRepo
+    for store in (repo, LocalRepo(str(tmp_path / "local"))):
+        store.upsert_user(AN)
+        store.create_password_reset(AN["email"], "h1", "2026-11-28T00:30:00.000Z", T0)
+        assert store.consume_password_reset("h1", T1) is None  # đã hết hạn lúc 00:30
+        store.create_password_reset(AN["email"], "h2", "2026-11-28T03:00:00.000Z", T0)
+        assert store.consume_password_reset("h2", T1) == AN["email"]
+        assert store.consume_password_reset("h2", T1) is None  # dùng một lần
+        assert store.consume_password_reset("khong-co", T1) is None
+
+
+def test_new_password_reset_replaces_the_old_token(repo):
+    repo.upsert_user(AN)
+    repo.create_password_reset(AN["email"], "cu", "2026-11-28T03:00:00.000Z", T0)
+    repo.create_password_reset(AN["email"], "moi", "2026-11-28T03:00:00.000Z", T0)
+    assert repo.consume_password_reset("cu", T1) is None
+    assert repo.consume_password_reset("moi", T1) == AN["email"]
+
+
+def test_mailer_backends(monkeypatch):
+    from app import mailer
+    assert mailer.build_mailer({"MAIL_BACKEND": "none"}) is None
+    assert isinstance(mailer.build_mailer({"MAIL_BACKEND": "console"}), mailer.ConsoleMailer)
+    with pytest.raises(ValueError):
+        mailer.build_mailer({"MAIL_BACKEND": "smtp"})
+    with pytest.raises(ValueError):  # thiếu địa chỉ gửi
+        mailer.build_mailer({"MAIL_BACKEND": "acs", "ACS_EMAIL_CONNECTION_STRING": "endpoint=x"})
+
+    sent = []
+
+    class FakeClient:
+        @classmethod
+        def from_connection_string(cls, value):
+            assert value == "endpoint=https://x/;accesskey=k"
+            return cls()
+
+        def begin_send(self, message):
+            sent.append(message)
+
+    module = types.ModuleType("azure.communication.email")
+    module.EmailClient = FakeClient
+    monkeypatch.setitem(sys.modules, "azure.communication.email", module)
+    acs = mailer.build_mailer({"MAIL_BACKEND": "acs", "MAIL_SENDER": "DoNotReply@x.azurecomm.net",
+                               "ACS_EMAIL_CONNECTION_STRING": "endpoint=https://x/;accesskey=k"})
+    acs.send("an@congty.vn", "Chủ đề", "Nội dung")
+    assert sent == [{"senderAddress": "DoNotReply@x.azurecomm.net",
+                     "recipients": {"to": [{"address": "an@congty.vn"}]},
+                     "content": {"subject": "Chủ đề", "plainText": "Nội dung"}}]
+
+
 @pytest.mark.parametrize("overrides, problem", [
     ({"SECRET_KEY": "chi-dung-khi-chay-thu"}, "SECRET_KEY"),
     ({"SECRET_KEY": "ngan"}, "SECRET_KEY"),
@@ -234,11 +333,23 @@ def test_worker_creates_notifications_from_event(repo):
     ({"ADMIN_EMAILS": []}, "ADMIN_EMAILS"),
     ({"ADMIN_BOOTSTRAP_CODE": ""}, "ADMIN_BOOTSTRAP_CODE"),
     ({"ADMIN_BOOTSTRAP_CODE": "ngan"}, "ADMIN_BOOTSTRAP_CODE"),
+    ({"MAIL_BACKEND": "console"}, "MAIL_BACKEND=console"),
+    ({"MAIL_BACKEND": "smtp"}, "MAIL_BACKEND phải"),
+    ({"MAIL_BACKEND": "acs", "MAIL_SENDER": "", "PUBLIC_BASE_URL": "https://ct.example.com",
+      "ACS_EMAIL_CONNECTION_STRING": "endpoint=x"}, "MAIL_SENDER"),
+    ({"MAIL_BACKEND": "acs", "MAIL_SENDER": "no-reply@x.example.com",
+      "PUBLIC_BASE_URL": "https://ct.example.com"}, "ACS_EMAIL"),
+    # Liên kết trong email không được dựng từ header Host: thiếu hoặc không phải https thì từ chối
+    ({"MAIL_BACKEND": "acs", "MAIL_SENDER": "no-reply@x.example.com",
+      "ACS_EMAIL_CONNECTION_STRING": "endpoint=x", "PUBLIC_BASE_URL": ""}, "PUBLIC_BASE_URL"),
+    ({"MAIL_BACKEND": "acs", "MAIL_SENDER": "no-reply@x.example.com",
+      "ACS_EMAIL_CONNECTION_STRING": "endpoint=x", "PUBLIC_BASE_URL": "http://ct.example.com"},
+     "PUBLIC_BASE_URL"),
 ])
 def test_cloud_config_rejects_unsafe_settings(overrides, problem):
     config = {**load_config(), "BACKEND": "azure", "AUTH_MODE": "password",
               "SECRET_KEY": "x" * 40, "ADMIN_EMAILS": ["admin@congty.vn"],
-              "ADMIN_BOOTSTRAP_CODE": "m" * 32, **overrides}
+              "ADMIN_BOOTSTRAP_CODE": "m" * 32, "MAIL_BACKEND": "none", **overrides}
     with pytest.raises(RuntimeError, match=problem):
         validate_config(config)
 
@@ -246,13 +357,22 @@ def test_cloud_config_rejects_unsafe_settings(overrides, problem):
 def test_cloud_config_accepts_safe_settings():
     validate_config({**load_config(), "BACKEND": "azure", "AUTH_MODE": "password",
                      "SECRET_KEY": "x" * 40, "ADMIN_EMAILS": ["admin@congty.vn"],
-                     "ADMIN_BOOTSTRAP_CODE": "m" * 32})
+                     "ADMIN_BOOTSTRAP_CODE": "m" * 32, "MAIL_BACKEND": "none"})
+
+
+def test_cloud_config_accepts_acs_mail_settings():
+    validate_config({**load_config(), "BACKEND": "azure", "AUTH_MODE": "password",
+                     "SECRET_KEY": "x" * 40, "ADMIN_EMAILS": ["admin@congty.vn"],
+                     "ADMIN_BOOTSTRAP_CODE": "m" * 32, "MAIL_BACKEND": "acs",
+                     "MAIL_SENDER": "DoNotReply@x.azurecomm.net",
+                     "ACS_EMAIL_ENDPOINT": "https://x.communication.azure.com",
+                     "PUBLIC_BASE_URL": "https://ct.example.com"})
 
 
 def test_bootstrap_code_is_not_required_outside_password_mode():
     validate_config({**load_config(), "BACKEND": "azure", "AUTH_MODE": "entra",
                      "SECRET_KEY": "x" * 40, "ADMIN_EMAILS": ["admin@congty.vn"],
-                     "ADMIN_BOOTSTRAP_CODE": ""})
+                     "ADMIN_BOOTSTRAP_CODE": "", "MAIL_BACKEND": "none"})
 
 
 def test_sql_server_row_locks_are_emitted_for_documents_and_counters():

@@ -132,6 +132,16 @@ notifications = Table(
     Index("ix_notifications_recipient_at", "recipient", "at"),
 )
 
+# Liên kết đặt lại mật khẩu: chỉ lưu băm SHA-256 của token, không lưu token
+password_resets = Table(
+    "password_resets", metadata,
+    Column("token_hash", String(64), primary_key=True),
+    Column("email", Unicode(320), ForeignKey("users.email"), nullable=False),
+    Column("expires_at", Timestamp, nullable=False),
+    Column("used_at", Timestamp),
+    Index("ix_password_resets_email", "email"),
+)
+
 counters = Table(
     "counters", metadata,
     Column("name", String(100), primary_key=True),
@@ -468,7 +478,8 @@ class AzureSQLRepo:
         } for r in rows]
 
     # ---- thông báo ----
-    def add_notification(self, notification: dict) -> None:
+    def add_notification(self, notification: dict) -> bool:
+        """Trả về True nếu thông báo mới được tạo, False nếu đã có (giao lại sự kiện)."""
         with self.engine.begin() as conn:
             exists = conn.execute(select(notifications.c.id).where(notifications.c.id == notification["id"])).first()
             if exists is None:  # khóa theo id: sự kiện giao lại không tạo bản sao
@@ -476,6 +487,7 @@ class AzureSQLRepo:
                     id=notification["id"], recipient=notification["to"], doc_id=notification["doc_id"],
                     message=notification["message"], at=_to_dt(notification["at"]),
                     is_read=bool(notification.get("read"))))
+            return exists is None
 
     def list_notifications(self, email: str, limit: int = 50) -> list[dict]:
         query = (select(notifications, documents.c.code)
@@ -496,6 +508,28 @@ class AzureSQLRepo:
                          .values(is_read=True))
 
     # ---- thống kê (nền cho chức năng báo cáo) ----
+    # ---- đặt lại mật khẩu ----
+    def create_password_reset(self, email: str, token_hash: str, expires_at: str, now: str) -> None:
+        """Mỗi tài khoản chỉ có một liên kết còn hiệu lực: tạo mới thì liên kết cũ mất tác dụng."""
+        with self.engine.begin() as conn:
+            conn.execute(password_resets.delete().where(
+                (password_resets.c.email == email) | (password_resets.c.expires_at <= _to_dt(now))))
+            conn.execute(password_resets.insert().values(
+                token_hash=token_hash, email=email, expires_at=_to_dt(expires_at)))
+
+    def consume_password_reset(self, token_hash: str, now: str) -> str | None:
+        """Dùng token một lần. UPDATE có điều kiện là một câu lệnh nguyên tử: hai yêu cầu cùng
+        lúc với một token thì chỉ một yêu cầu đổi được dòng (rowcount = 1)."""
+        moment = _to_dt(now)
+        with self.engine.begin() as conn:
+            result = conn.execute(update(password_resets).where(
+                password_resets.c.token_hash == token_hash, password_resets.c.used_at.is_(None),
+                password_resets.c.expires_at > moment).values(used_at=moment))
+            if result.rowcount != 1:
+                return None
+            return conn.execute(select(password_resets.c.email).where(
+                password_resets.c.token_hash == token_hash)).scalar_one()
+
     def count_documents_by_status(self) -> dict[str, int]:
         """Đếm chứng từ theo trạng thái bằng SQL; lược đồ JSON cũ không làm được việc này."""
         with self.engine.connect() as conn:

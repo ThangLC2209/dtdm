@@ -18,6 +18,7 @@ erDiagram
     users ||--o{ audit_log : "thực hiện"
     documents ||--o{ notifications : "liên quan"
     users ||--o{ notifications : "nhận"
+    users ||--o{ password_resets : "yêu cầu đặt lại mật khẩu"
 
     departments {
         nvarchar name PK
@@ -86,6 +87,12 @@ erDiagram
         datetime2 at
         bit is_read
     }
+    password_resets {
+        char token_hash PK "SHA-256 của token, không lưu token"
+        nvarchar email FK
+        datetime2 expires_at
+        datetime2 used_at "NULL nếu chưa dùng"
+    }
     counters {
         varchar name PK
         int value
@@ -101,6 +108,7 @@ erDiagram
 - **Không có ON DELETE CASCADE.** Ứng dụng không xóa chứng từ, và SQL Server không cho nhiều đường cascade tới cùng một bảng.
 - **Chỉ mục** cho các cột hay lọc: `documents(status)`, `documents(department)`, `documents(submitter_email)`, `documents(created_at)`, `audit_log(doc_id, at)`, `notifications(recipient, at)`.
 - **Kiểu dữ liệu:** chuỗi tiếng Việt dùng `NVARCHAR` để không mất dấu. Thời gian lưu `DATETIME2(3)` theo UTC. Ứng dụng vẫn nhận và trả về chuỗi ISO như `2026-11-16T03:00:00.000Z`.
+- **`password_resets`** lưu liên kết đặt lại mật khẩu dưới dạng băm SHA-256: lộ bảng này cũng không dùng được liên kết. Mỗi tài khoản chỉ có một dòng còn hiệu lực (yêu cầu mới xóa dòng cũ). Dùng token là một câu `UPDATE ... WHERE used_at IS NULL AND expires_at > now` nên hai yêu cầu cùng lúc chỉ một yêu cầu thành công. Bảng được `create_all` tự tạo khi khởi động, database đã triển khai không cần sửa tay.
 - **`counters`** sinh số chứng từ tăng dần theo năm, khóa dòng trong transaction để hai người nộp cùng lúc không trùng số.
 
 ## Chuyển từ lược đồ cũ

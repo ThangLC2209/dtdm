@@ -33,10 +33,12 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 - [ ] Duyệt chứng từ thử qua cấp 1 (và cấp 2 nếu số tiền vượt hạn mức).
 - [ ] Kiểm tra worker: thông báo phải xuất hiện sau khi duyệt. Nếu không, xem log của `<tiền-tố>-worker`.
 - [ ] Kiểm tra Blob `documents` không công khai (truy cập URL trực tiếp phải bị từ chối).
+- [ ] Nếu bật email (`-MailSender`, `-AcsEmailConnectionString`): nộp chứng từ thử và xác nhận trưởng bộ phận nhận email; thử "Quên mật khẩu?" và mở liên kết nhận được (kiểm tra liên kết trỏ đúng `PUBLIC_BASE_URL`). Không bật email thì nút "Quên mật khẩu?" không xuất hiện.
 - [ ] Ghi lại giá trị `LEVEL2_THRESHOLD` và cấu hình đã dùng.
 
 ## D. Bảo mật
 - [ ] `SECRET_KEY` nằm trong Key Vault, không nằm trong mã nguồn hay log.
+- [ ] Chuỗi kết nối ACS (`acs-email-connection-string`) nằm trong Key Vault, không nằm trong mã nguồn hay log.
 - [ ] Không commit secret. Kiểm tra `git status` trước khi push.
 - [ ] Nếu dùng `entra`, Redirect URI phải khớp `https://<host>/auth/callback`.
 - [ ] Xóa dữ liệu thử sau khi kiểm tra xong, nếu không cần giữ.

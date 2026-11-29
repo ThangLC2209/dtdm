@@ -7,6 +7,15 @@ from __future__ import annotations
 
 from . import workflow as wf
 
+# Tiêu đề email theo loại sự kiện; "{code}" là số chứng từ
+SUBJECTS = {
+    "document.submitted": "{code}: cần bạn duyệt",
+    "document.resubmitted": "{code}: được nộp lại, cần bạn duyệt",
+    "document.approved": "{code}: đã được duyệt",
+    "document.rejected": "{code}: bị từ chối",
+    "document.withdrawn": "{code}: đã được rút lại",
+}
+
 
 def recipients(users: list[dict], event: dict) -> list[str]:
     status = event["status"]
@@ -54,18 +63,48 @@ def message_for(event: dict, to: str) -> str:
     return f"Chứng từ {code} có cập nhật mới."
 
 
-def handle_event(repo, event: dict) -> int:
-    """Trả về số thông báo đã ghi. Gọi lại nhiều lần với cùng sự kiện cho cùng kết quả."""
+def subject_for(event: dict, to: str) -> str:
+    if event["type"] == "document.forwarded":
+        suffix = "đã qua cấp 1" if to == event["submitter"] else "cần bạn duyệt cấp 2"
+        return f"[Chứng từ số] {event['code']}: {suffix}"
+    template = SUBJECTS.get(event["type"], "{code}: có cập nhật mới")
+    return "[Chứng từ số] " + template.format(code=event["code"])
+
+
+def email_body(event: dict, to: str, base_url: str = "") -> str:
+    """Nội dung email: câu thông báo như trong ứng dụng, kèm liên kết mở chứng từ nếu biết địa chỉ."""
+    lines = [message_for(event, to), ""]
+    if base_url:
+        lines += [f"Mở chứng từ: {base_url.rstrip('/')}/documents/{event['doc_id']}", ""]
+    lines.append("Đây là email tự động từ hệ thống Chứng từ số.")
+    return "\n".join(lines)
+
+
+def handle_event(repo, event: dict, mailer=None, base_url: str = "") -> int:
+    """Trả về số thông báo đã ghi. Gọi lại nhiều lần với cùng sự kiện cho cùng kết quả.
+
+    Email chỉ gửi cho thông báo mới tạo, nên sự kiện bị giao lại không gửi email lần nữa.
+    Gửi email lỗi chỉ ghi log: thông báo trong ứng dụng đã lưu và không được thử lại vô hạn.
+    """
+    from .services import log  # import trễ: services.py import module này khi khởi động
     count = 0
-    for email in recipients(repo.list_users(), event):
-        repo.add_notification({
+    users = {u["email"]: u for u in repo.list_users()}
+    for email in recipients(list(users.values()), event):
+        message = message_for(event, email)
+        created = repo.add_notification({
             "id": f"{event['id']}__{email}",
             "to": email,
             "doc_id": event["doc_id"],
             "code": event["code"],
-            "message": message_for(event, email),
+            "message": message,
             "at": event["at"],
             "read": False,
         })
         count += 1
+        if mailer is not None and created and users[email].get("status", "active") == "active":
+            try:
+                mailer.send(email, subject_for(event, email), email_body(event, email, base_url))
+            except Exception as exc:
+                log("ERROR", "Không gửi được email thông báo", to=email,
+                    event_type=event["type"], error=str(exc))
     return count

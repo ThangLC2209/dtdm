@@ -3,6 +3,7 @@ import base64
 import io
 import json
 import re
+from datetime import timedelta
 
 import pytest
 
@@ -29,8 +30,21 @@ def app(request, tmp_path):
         for user in svc.repo.list_users():
             sql_repo.upsert_user(user)
         svc.repo = sql_repo
-        svc.publisher = local.LocalPublisher(lambda event: worker.handle_event(sql_repo, event))
+        svc.publisher = local.LocalPublisher(
+            lambda event: worker.handle_event(sql_repo, event, svc.mailer))
     return application
+
+
+class FakeMailer:
+    """Ghi lại email thay vì gửi thật."""
+
+    def __init__(self, fail=False):
+        self.sent, self.fail = [], fail
+
+    def send(self, to, subject, body):
+        if self.fail:
+            raise RuntimeError("dịch vụ email lỗi")
+        self.sent.append({"to": to, "subject": subject, "body": body})
 
 
 @pytest.fixture
@@ -613,3 +627,173 @@ def test_admin_resets_a_forgotten_password(pw_app):
     stored = repo.get_user(NEW)["password_hash"]
     admin.post("/admin/users", {**base, "action": "save", "password": ""})
     assert repo.get_user(NEW)["password_hash"] == stored
+
+
+# ---------------------------------------------------------------- email thông báo
+def test_notification_is_emailed_to_the_recipient(app, repo):
+    app.extensions["svc"].mailer = mailer = FakeMailer()
+    resp = Browser(app, AN).submit()
+    assert resp.status_code == 302
+    [mail] = mailer.sent
+    assert mail["to"] == CUONG
+    assert "cần bạn duyệt" in mail["subject"]
+    [note] = repo.list_notifications(CUONG)
+    assert note["message"] in mail["body"]  # cùng nội dung với thông báo trong ứng dụng
+
+
+def test_failing_mailer_does_not_break_submission(app, repo):
+    app.extensions["svc"].mailer = FakeMailer(fail=True)
+    resp = Browser(app, AN).submit()
+    assert resp.status_code == 302
+    assert len(repo.list_notifications(CUONG)) == 1  # thông báo trong ứng dụng vẫn được lưu
+
+
+# ---------------------------------------------------------------- quên mật khẩu
+def reset_path(mail):
+    match = re.search(r"https?://[^\s/]+(/reset-password/\S+)", mail["body"])
+    assert match, mail["body"]
+    return match.group(1)
+
+
+def forgot(browser, email):
+    return browser.post("/forgot-password", {"email": email})
+
+
+@pytest.fixture
+def mail_app(pw_app):
+    pw_app.extensions["svc"].mailer = FakeMailer()
+    register(Browser(pw_app), BOSS, name="Sếp")
+    return pw_app
+
+
+def test_forgot_password_emails_a_link_that_sets_a_new_password(mail_app):
+    mailer = mail_app.extensions["svc"].mailer
+    assert forgot(Browser(mail_app), BOSS).status_code == 302
+    [mail] = mailer.sent
+    assert mail["to"] == BOSS and "Đặt lại mật khẩu" in mail["subject"]
+    path = reset_path(mail)
+    page = Browser(mail_app)
+    assert page.get(path).status_code == 200
+    resp = page.post(path, {"password": "mat-khau-moi-1", "confirm": "mat-khau-moi-1"})
+    assert resp.status_code == 302 and resp.headers["Location"].endswith("/login")
+    assert pw_login(Browser(mail_app), BOSS, "matkhau-123").status_code == 200  # mật khẩu cũ bị từ chối
+    assert pw_login(Browser(mail_app), BOSS, "mat-khau-moi-1").status_code == 302
+
+
+def test_reset_link_works_only_once(mail_app):
+    mailer = mail_app.extensions["svc"].mailer
+    forgot(Browser(mail_app), BOSS)
+    path = reset_path(mailer.sent[0])
+    first = Browser(mail_app).post(path, {"password": "mat-khau-moi-1", "confirm": "mat-khau-moi-1"})
+    assert first.status_code == 302
+    second = Browser(mail_app).post(path, {"password": "mat-khau-moi-2", "confirm": "mat-khau-moi-2"})
+    assert second.status_code == 200 and "không hợp lệ" in second.get_data(as_text=True)
+    assert pw_login(Browser(mail_app), BOSS, "mat-khau-moi-2").status_code == 200
+
+
+def test_reset_link_expires(mail_app, monkeypatch):
+    from app import routes
+    mailer = mail_app.extensions["svc"].mailer
+    forgot(Browser(mail_app), BOSS)
+    path = reset_path(mailer.sent[0])
+    real_now = routes.utcnow()
+    monkeypatch.setattr(routes, "utcnow", lambda: real_now + timedelta(minutes=31))
+    resp = Browser(mail_app).post(path, {"password": "mat-khau-moi-1", "confirm": "mat-khau-moi-1"})
+    assert resp.status_code == 200 and "hết hạn" in resp.get_data(as_text=True)
+    assert pw_login(Browser(mail_app), BOSS, "mat-khau-moi-1").status_code == 200  # chưa đổi
+
+
+def test_new_reset_request_invalidates_the_previous_link(mail_app):
+    mailer = mail_app.extensions["svc"].mailer
+    forgot(Browser(mail_app), BOSS)
+    forgot(Browser(mail_app), BOSS)
+    old, new = (reset_path(m) for m in mailer.sent)
+    assert old != new
+    resp = Browser(mail_app).post(old, {"password": "mat-khau-moi-1", "confirm": "mat-khau-moi-1"})
+    assert resp.status_code == 200
+    assert Browser(mail_app).post(new, {"password": "mat-khau-moi-1",
+                                        "confirm": "mat-khau-moi-1"}).status_code == 302
+
+
+def test_wrong_confirmation_keeps_the_link_usable(mail_app):
+    mailer = mail_app.extensions["svc"].mailer
+    forgot(Browser(mail_app), BOSS)
+    path = reset_path(mailer.sent[0])
+    page = Browser(mail_app)
+    bad = page.post(path, {"password": "mat-khau-moi-1", "confirm": "khac-hoan-toan"})
+    assert bad.status_code == 200 and "không khớp" in bad.get_data(as_text=True)
+    assert page.post(path, {"password": "ngan", "confirm": "ngan"}).status_code == 200
+    ok = page.post(path, {"password": "mat-khau-moi-1", "confirm": "mat-khau-moi-1"})
+    assert ok.status_code == 302
+
+
+def test_forgot_password_does_not_reveal_which_emails_exist(mail_app):
+    repo = mail_app.extensions["svc"].repo
+    mailer = mail_app.extensions["svc"].mailer
+    register(Browser(mail_app), NEW)  # đang chờ duyệt, chưa dùng được
+    answers = []
+    for email in (BOSS, "khong-ton-tai@congty.vn", NEW):
+        resp = forgot(Browser(mail_app), email)
+        answers.append((resp.status_code, resp.headers["Location"]))
+        with Browser(mail_app).client.session_transaction():
+            pass
+    assert len(set(answers)) == 1
+    assert [m["to"] for m in mailer.sent] == [BOSS]  # chỉ tài khoản đang hoạt động nhận email
+    assert repo.get_user(NEW)["status"] == "pending"
+
+
+def test_forgot_password_is_rate_limited_per_email(mail_app):
+    mailer = mail_app.extensions["svc"].mailer
+    statuses = [forgot(Browser(mail_app), BOSS).status_code for _ in range(4)]
+    assert statuses == [302, 302, 302, 429]
+    assert len(mailer.sent) == 3  # lần thứ 4 không gửi thêm email
+
+
+def test_reset_link_uses_the_configured_public_url_not_the_host_header(mail_app):
+    mail_app.config["PUBLIC_BASE_URL"] = "https://chungtu.example.com"
+    mailer = mail_app.extensions["svc"].mailer
+    client = mail_app.test_client()
+    evil = {"Host": "ke-tan-cong.example"}
+    # Cookie phiên gắn với tên miền nên toàn bộ luồng phải đi qua cùng header Host giả
+    form = client.get("/forgot-password", headers=evil).get_data(as_text=True)
+    token = re.search(r'name="csrf_token" value="([^"]+)"', form).group(1)
+    client.post("/forgot-password", data={"csrf_token": token, "email": BOSS}, headers=evil)
+    assert mailer.sent[0]["body"].count("https://chungtu.example.com/reset-password/") == 1
+    assert "ke-tan-cong" not in mailer.sent[0]["body"]
+
+
+def test_mail_failure_on_forgot_password_gives_the_same_answer(mail_app):
+    mail_app.extensions["svc"].mailer = FakeMailer(fail=True)
+    resp = forgot(Browser(mail_app), BOSS)
+    assert resp.status_code == 302  # không lộ lỗi hay việc email có tồn tại
+
+
+def test_forgot_password_is_disabled_without_mail(tmp_path):
+    app = create_app({"BACKEND": "local", "AUTH_MODE": "password", "DATA_DIR": str(tmp_path),
+                      "TESTING": True, "SECRET_KEY": "test", "ADMIN_EMAILS": [BOSS],
+                      "ADMIN_BOOTSTRAP_CODE": BOOT, "MAIL_BACKEND": "none"})
+    page = Browser(app)
+    assert page.get("/forgot-password").status_code == 404
+    assert page.get("/reset-password/abc").status_code == 404
+    assert "Quên mật khẩu" not in page.get("/login").get_data(as_text=True)
+
+
+def test_login_page_links_to_forgot_password_when_mail_is_on(mail_app):
+    assert "Quên mật khẩu" in Browser(mail_app).get("/login").get_data(as_text=True)
+
+
+def test_reset_page_does_not_leak_the_token_through_referrer(mail_app):
+    resp = Browser(mail_app).get("/reset-password/abc")
+    assert resp.headers["Referrer-Policy"] == "no-referrer"
+    assert "no-store" in resp.headers["Cache-Control"]
+
+
+def test_reset_clears_the_login_lockout(mail_app):
+    mailer = mail_app.extensions["svc"].mailer
+    for _ in range(10):
+        pw_login(Browser(mail_app), BOSS, "sai-mat-khau")
+    assert pw_login(Browser(mail_app), BOSS).status_code == 429
+    forgot(Browser(mail_app), BOSS)
+    path = reset_path(mailer.sent[0])
+    Browser(mail_app).post(path, {"password": "mat-khau-moi-1", "confirm": "mat-khau-moi-1"})
+    assert pw_login(Browser(mail_app), BOSS, "mat-khau-moi-1").status_code == 302

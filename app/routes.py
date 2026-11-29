@@ -18,7 +18,7 @@ from werkzeug.utils import secure_filename
 from . import auth, reports, worker
 from . import workflow as wf
 from .config import MIN_BOOTSTRAP_CODE_LENGTH
-from .services import log, now_iso
+from .services import log, now_iso, to_iso
 from .xlsx import build_xlsx
 
 VN_TZ = timezone(timedelta(hours=7))
@@ -60,6 +60,15 @@ def svc():
 def client_ip() -> str:
     """IP của máy khách; khi TRUST_PROXY bật, ProxyFix đã thay remote_addr bằng IP thật."""
     return request.remote_addr or "unknown"
+
+
+def password_reset_enabled() -> bool:
+    """Quên mật khẩu chỉ bật khi dùng mật khẩu và đã cấu hình gửi email."""
+    return current_app.config["AUTH_MODE"] == "password" and svc().mailer is not None
+
+
+def token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def valid_bootstrap_code(sent: str) -> bool:
@@ -110,6 +119,7 @@ def inject_globals():
         "DEPARTMENTS": wf.DEPARTMENTS,
         "ACTION_LABELS": wf.ACTION_LABELS,
         "auth_mode": current_app.config["AUTH_MODE"],
+        "password_reset_enabled": password_reset_enabled(),
         "threshold": current_app.config["LEVEL2_THRESHOLD"],
     }
 
@@ -394,6 +404,99 @@ def register():
                       "success")
             return redirect(url_for("main.login"))
     return render_template("register.html", form=form, min_length=auth.MIN_PASSWORD_LENGTH)
+
+
+FORGOT_MESSAGE = ("Nếu email này có tài khoản đang hoạt động, chúng tôi đã gửi hướng dẫn đặt lại "
+                  "mật khẩu. Hãy kiểm tra hộp thư (kể cả thư rác).")
+
+
+@bp.route("/forgot-password", methods=["GET", "POST"])
+def forgot_password():
+    """Gửi liên kết đặt lại mật khẩu qua email. Phản hồi luôn giống nhau dù email có tồn tại hay không."""
+    if not password_reset_enabled():
+        abort(404)
+    if g.user is not None:
+        return redirect(url_for("main.change_password"))
+    if request.method == "POST":
+        limits = current_app.extensions["throttles"]
+        ip = client_ip()
+        email = request.form.get("email", "").strip().lower()[:320]
+        # Mọi yêu cầu đều tính, kể cả email không tồn tại: chống dùng hệ thống để spam hộp thư
+        # của người khác và không lộ email nào có tài khoản.
+        if limits["forgot_ip"].blocked(ip) or (email and limits["forgot_email"].blocked(email)):
+            log("WARNING", "Yêu cầu đặt lại mật khẩu bị chặn vì quá nhiều lần", email=email, ip=ip)
+            flash("Bạn đã yêu cầu quá nhiều lần. Hãy thử lại sau khoảng một giờ.", "error")
+            return render_template("forgot_password.html", email=email), 429
+        limits["forgot_ip"].hit(ip)
+        if email:
+            limits["forgot_email"].hit(email)
+        user = svc().repo.get_user(email) if "@" in email else None
+        if user and user.get("password_hash") and auth.is_active(user):
+            token = secrets.token_urlsafe(32)
+            now = utcnow()
+            minutes = current_app.config["RESET_TOKEN_MINUTES"]
+            svc().repo.create_password_reset(email, token_hash(token),
+                                             to_iso(now + timedelta(minutes=minutes)), to_iso(now))
+            link = (current_app.config["PUBLIC_BASE_URL"] or request.url_root.rstrip("/")) + \
+                url_for("main.reset_password", token=token)
+            body = (f"Xin chào {user['name']},\n\n"
+                    "Hệ thống Chứng từ số nhận được yêu cầu đặt lại mật khẩu cho tài khoản này.\n"
+                    f"Bấm vào liên kết sau để đặt mật khẩu mới (có hiệu lực {minutes} phút, dùng một lần):\n\n"
+                    f"{link}\n\n"
+                    "Nếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu hiện tại vẫn giữ nguyên.")
+            try:
+                svc().mailer.send(email, "[Chứng từ số] Đặt lại mật khẩu", body)
+                log("NOTICE", "Đã gửi liên kết đặt lại mật khẩu", email=email, ip=ip)
+            except Exception as exc:
+                log("ERROR", "Không gửi được email đặt lại mật khẩu", email=email, error=str(exc))
+        flash(FORGOT_MESSAGE, "success")
+        return redirect(url_for("main.login"))
+    return render_template("forgot_password.html", email="")
+
+
+@bp.route("/reset-password/<token>", methods=["GET", "POST"])
+def reset_password(token: str):
+    """Đặt mật khẩu mới bằng liên kết trong email. Mỗi liên kết dùng được một lần."""
+    if not password_reset_enabled():
+        abort(404)
+    error = None
+    if request.method == "POST":
+        limits = current_app.extensions["throttles"]
+        password = request.form.get("password", "")
+        confirm = request.form.get("confirm", "")
+        # Kiểm tra mật khẩu trước khi tiêu thụ token: nhập sai không làm hỏng liên kết
+        if len(password) < auth.MIN_PASSWORD_LENGTH:
+            error = f"Mật khẩu cần tối thiểu {auth.MIN_PASSWORD_LENGTH} ký tự."
+        elif len(password) > auth.MAX_PASSWORD_LENGTH:
+            error = f"Mật khẩu tối đa {auth.MAX_PASSWORD_LENGTH} ký tự."
+        elif password != confirm:
+            error = "Mật khẩu nhập lại không khớp."
+        elif limits["login_ip"].blocked(client_ip()):
+            error = "Bạn đã thử quá nhiều lần. Hãy thử lại sau."
+        else:
+            repo = svc().repo
+            email = repo.consume_password_reset(token_hash(token), to_iso(utcnow()))
+            user = repo.get_user(email) if email else None
+            if user is None or not auth.is_active(user):
+                limits["login_ip"].hit(client_ip())  # đoán token cũng bị tính như đoán mật khẩu
+                log("WARNING", "Liên kết đặt lại mật khẩu không hợp lệ", ip=client_ip())
+                error = "Liên kết không hợp lệ hoặc đã hết hạn. Hãy yêu cầu liên kết mới."
+            else:
+                repo.upsert_user({**user, "password_hash": auth.hash_password(password)})
+                # Chủ tài khoản vừa chứng minh quyền truy cập email: gỡ khóa đăng nhập sai
+                limits["login_email"].reset(email)
+                session.clear()
+                log("NOTICE", "Đặt lại mật khẩu bằng email", email=email, ip=client_ip())
+                flash("Đã đặt mật khẩu mới. Hãy đăng nhập.", "success")
+                return redirect(url_for("main.login"))
+        flash(error, "error")
+    response = current_app.make_response(render_template(
+        "reset_password.html", min_length=auth.MIN_PASSWORD_LENGTH, token=token,
+        invalid=error is not None and "Liên kết" in error))
+    # Token nằm trên URL: không gửi Referer đi nơi khác và không cho lưu bộ nhớ đệm
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @bp.get("/auth/login")

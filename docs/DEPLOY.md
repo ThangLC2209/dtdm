@@ -80,6 +80,9 @@ Script chạy khoảng 15–25 phút. Khi xong, nó in ra địa chỉ ứng d�
 | `-AuthMode` | Không | `password` | `password` (email + mật khẩu) hoặc `entra` (Microsoft Entra ID) |
 | `-EntraClientId` | Khi dùng `entra` | | Application (client) ID của App registration |
 | `-EntraClientSecret` | Khi dùng `entra` | | Client secret, nhập dạng SecureString |
+| `-MailSender` | Khi bật email | | Địa chỉ gửi đã xác minh trong ACS, ví dụ `DoNotReply@<guid>.azurecomm.net` |
+| `-AcsEmailConnectionString` | Khi bật email | | Chuỗi kết nối ACS, nhập dạng SecureString; script lưu vào Key Vault |
+| `-PublicBaseUrl` | Không | Suy ra từ environment | Địa chỉ công khai dùng trong liên kết email; chỉ cần khi dùng tên miền riêng |
 
 ## Bước 5: Cấp quyền SQL cho managed identity
 
@@ -130,6 +133,27 @@ Sau đó:
   az containerapp logs show --name <tiền-tố>-worker --resource-group rg-chungtu --follow
   ```
 
+## Gửi email (tùy chọn)
+
+Bật email thì hệ thống gửi thông báo chứng từ tới đúng người cần xử lý và mở chức năng **Quên mật khẩu** (chế độ `password`). Không bật thì mọi thứ vẫn chạy, chỉ không có email và không có quên mật khẩu.
+
+Tên và vị trí menu trên Azure Portal có thể đổi theo thời gian; các bước dưới đây là trình tự cần làm:
+
+1. Azure Portal > tạo **Email Communication Services** trong cùng Resource Group.
+2. Trong tài nguyên đó: **Provision domains** > **Add domain** > **Azure subdomain** (miền do Azure quản lý, dùng được ngay). Muốn gửi từ tên miền công ty thì chọn **Custom domain** và thêm các bản ghi DNS (SPF, DKIM) Azure yêu cầu.
+3. Tạo **Communication Services**, rồi vào **Email** > **Domains** > **Connect domain** để nối miền ở bước 2.
+4. Lấy **chuỗi kết nối** ở Communication Services > **Keys**, và **địa chỉ gửi** (MailFrom) ở trang miền (dạng `DoNotReply@<guid>.azurecomm.net`).
+5. Chạy lại script, thêm hai tham số:
+
+```powershell
+.\deploy\azure-deploy.ps1 -SubscriptionId <id> -ResourceGroup rg-chungtu -AdminEmails "admin@congty.vn" `
+  -MailSender "DoNotReply@<guid>.azurecomm.net" -AcsEmailConnectionString (Read-Host -AsSecureString)
+```
+
+Script lưu chuỗi kết nối vào Key Vault (`acs-email-connection-string`), đặt `MAIL_BACKEND=acs`, `MAIL_SENDER` và `PUBLIC_BASE_URL` cho cả web lẫn worker. Địa chỉ `PUBLIC_BASE_URL` được suy ra từ Container Apps Environment (`https://<tiền-tố>-web.<defaultDomain>`); nếu khác địa chỉ ứng dụng script in ra, chạy lại với `-PublicBaseUrl`.
+
+Kiểm tra: nộp một chứng từ bằng tài khoản nhân viên và xem trưởng bộ phận có nhận email; thử **Quên mật khẩu?** ở trang đăng nhập. Hệ thống chỉ gửi yêu cầu tới ACS, không biết email có tới hộp thư hay chưa: nếu không thấy email, xem log web/worker (dòng "Không gửi được email...") và trạng thái gửi trong Azure Portal > Communication Services > Email > Insights.
+
 ## Dùng Microsoft Entra ID thay cho mật khẩu (tùy chọn)
 
 1. Trong Microsoft Entra admin center, tạo **App registration** dạng single-tenant và tạo một client secret.
@@ -156,6 +180,9 @@ Khi code thay đổi, chạy lại lệnh ở Bước 4. Script giữ nguyên d�
 | Đăng ký email quản trị báo cần mã khởi tạo | Chưa nhập hoặc nhập sai mã | Lấy lại mã bằng lệnh ở Bước 6 |
 | Đăng nhập báo "thử sai quá nhiều lần" (HTTP 429) | Email bị chặn 15 phút sau 10 lần sai, IP sau 30 lần | Chờ hết thời gian chặn rồi thử lại |
 | Không có thông báo khi nộp hoặc duyệt chứng từ | Worker không chạy | Xem log worker ở Bước 7 |
+| Có thông báo trong ứng dụng nhưng không có email | Chưa bật email, sai chuỗi kết nối hoặc địa chỉ gửi, hoặc email vào thư rác | Xem mục "Gửi email"; tìm dòng "Không gửi được email" trong log |
+| Không thấy nút "Quên mật khẩu?" | Email chưa bật hoặc `AUTH_MODE` không phải `password` | Bật email như mục "Gửi email" |
+| Ứng dụng không khởi động, log nhắc `PUBLIC_BASE_URL` | Bật email nhưng thiếu địa chỉ https | Chạy lại script với `-PublicBaseUrl https://...` |
 | Tên tài nguyên bị trùng | Tên toàn cầu (Storage, ACR, Key Vault) đã có người dùng | Chạy lại với `-Prefix` khác |
 
 ## Chi phí và dọn dẹp

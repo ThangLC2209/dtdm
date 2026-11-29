@@ -44,6 +44,8 @@ def create_app(overrides: dict | None = None) -> Flask:
         "login_email": Throttle(limit=10, window_seconds=15 * 60),
         "login_ip": Throttle(limit=30, window_seconds=15 * 60),
         "register_ip": Throttle(limit=10, window_seconds=60 * 60),
+        "forgot_ip": Throttle(limit=10, window_seconds=60 * 60),
+        "forgot_email": Throttle(limit=3, window_seconds=60 * 60),
     }
     app.extensions["svc"] = build_services(app.config)
     app.jinja_env.filters.update(money=format_money, vntime=format_time, filesize=format_size)

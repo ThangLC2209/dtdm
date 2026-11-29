@@ -32,7 +32,8 @@ def run() -> None:
     # ENABLE_WORKER để build_services không tạo dữ liệu demo
     config["ENABLE_WORKER"] = True
     from .backends.azure import servicebus_client
-    repo = build_services(config).repo
+    services = build_services(config)
+    repo, mailer = services.repo, services.mailer
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
     log("INFO", "Worker Service Bus bắt đầu", queue=config["AZURE_SERVICEBUS_QUEUE"])
@@ -47,7 +48,7 @@ def run() -> None:
                     for message in receiver.receive_messages(max_message_count=20, max_wait_time=30):
                         try:
                             event = json.loads(str(message))
-                            count = worker.handle_event(repo, event)
+                            count = worker.handle_event(repo, event, mailer, config["PUBLIC_BASE_URL"])
                             receiver.complete_message(message)
                             log("INFO", "Đã xử lý sự kiện", event_type=event.get("type"),
                                 doc_id=event.get("doc_id"), notifications=count)

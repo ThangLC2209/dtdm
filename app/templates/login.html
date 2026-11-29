@@ -26,6 +26,7 @@
       <label>Mật khẩu <input type="password" name="password" autocomplete="current-password" required></label>
       <button class="btn btn-primary login-submit" type="submit">Đăng nhập</button>
     </form>
+    {% if password_reset_enabled %}<small class="login-note"><a href="{{ url_for('main.forgot_password') }}">Quên mật khẩu?</a></small>{% endif %}
     <small class="login-note">Chưa có tài khoản? <a href="{{ url_for('main.register') }}">Đăng ký tài khoản nhân viên</a></small>
   </div>
   {% else %}
