@@ -30,7 +30,7 @@
 **Người dùng và bảo mật**
 - Ba chế độ đăng nhập: `demo` (chỉ chạy local), `password` (email và mật khẩu, mặc định khi triển khai), `entra` (Microsoft Entra ID).
 - Trang đăng nhập, đăng ký, quên và đặt lại mật khẩu dùng chung bố cục doanh nghiệp (cột giới thiệu bên trái, thẻ biểu mẫu bên phải; trên điện thoại chỉ còn thẻ biểu mẫu). Ô mật khẩu có nút **Hiện/Ẩn**.
-- Ở chế độ `password`: nhân viên tự đăng ký và chờ duyệt; quản trị viên duyệt, khóa, mở khóa; **quản trị viên đặt mật khẩu tạm** khi thêm người dùng và **đặt lại mật khẩu** khi người dùng quên; người dùng **tự đổi mật khẩu**; khi đã bật email, người dùng **tự quên mật khẩu** qua liên kết gửi về email (hiệu lực `RESET_TOKEN_MINUTES` phút, dùng một lần, mỗi email tối đa 3 yêu cầu mỗi giờ).
+- Ở chế độ `password`: nhân viên tự đăng ký (không tự chọn bộ phận) và chờ duyệt; khi có người đăng ký, quản trị viên nhận **email** (nếu bật email) và thấy **số tài khoản chờ duyệt** cạnh mục Người dùng, rồi duyệt và **phân bộ phận, vai trò**; quản trị viên khóa, khóa, mở khóa; **quản trị viên đặt mật khẩu tạm** khi thêm người dùng và **đặt lại mật khẩu** khi người dùng quên; người dùng **tự đổi mật khẩu**; khi đã bật email, người dùng **tự quên mật khẩu** qua liên kết gửi về email (hiệu lực `RESET_TOKEN_MINUTES` phút, dùng một lần, mỗi email tối đa 3 yêu cầu mỗi giờ).
 - Quản trị viên đầu tiên chỉ tạo được khi có **mã khởi tạo** (`ADMIN_BOOTSTRAP_CODE`, trên Azure nằm trong Key Vault).
 - Chống dò mật khẩu: một email bị chặn 15 phút sau 10 lần sai, một IP sau 30 lần sai; một IP chỉ được gửi 10 lượt đăng ký mỗi giờ.
 - Phân quyền kiểm tra phía máy chủ, CSRF token cho mọi form, header bảo mật, cookie `Secure` khi chạy cloud.

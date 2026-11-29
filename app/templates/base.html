@@ -39,7 +39,7 @@
       <p class="nav-group">Quản trị</p>
       <a href="{{ url_for('main.report') }}" {% if request.endpoint == 'main.report' %}class="active" aria-current="page"{% endif %}>{{ icon('chart') }}<span>Báo cáo</span></a>
       <a href="{{ url_for('main.audit_log') }}" {% if request.endpoint == 'main.audit_log' %}class="active" aria-current="page"{% endif %}>{{ icon('audit') }}<span>Nhật ký</span></a>
-      {% if user.role == 'admin' %}<a href="{{ url_for('main.users') }}" {% if request.endpoint == 'main.users' %}class="active" aria-current="page"{% endif %}>{{ icon('users') }}<span>Người dùng</span></a>{% endif %}
+      {% if user.role == 'admin' %}<a href="{{ url_for('main.users') }}" {% if request.endpoint == 'main.users' %}class="active" aria-current="page"{% endif %}>{{ icon('users') }}<span>Người dùng</span>{% if pending_users %}<span class="badge-count" aria-label="{{ pending_users }} tài khoản chờ duyệt">{{ pending_users }}</span>{% endif %}</a>{% endif %}
       {% endif %}
     </nav>
     <div class="side-user">
