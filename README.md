@@ -75,7 +75,7 @@ tests/                      pytest: workflow, HTTP, backend Azure, báo cáo, gi
 scripts/                    seed_demo.py (chứng từ mẫu), seed_demo_accounts.py (tài khoản demo có mật khẩu giả), migrate_sql_schema.py (đổi lược đồ SQL cũ)
 deploy/azure-deploy.ps1     Script triển khai Azure (xem docs/DEPLOY.md)
 docs/                       DEPLOY.md (triển khai), DATABASE.md (thiết kế cơ sở dữ liệu)
-.claude/skills/             Hướng dẫn quy trình cho Claude Code (duyệt chứng từ, test, triển khai)
+.claude/skills/             Hướng dẫn quy trình cho Claude Code (duyệt chứng từ, test, triển khai, giao diện, dữ liệu, bảo mật, git)
 ```
 
 ## Chạy trên máy cá nhân
@@ -196,7 +196,17 @@ Khi chạy cloud (`BACKEND` khác `local`), ứng dụng **từ chối khởi đ
 
 ## Dành cho thành viên mới
 
-**Đọc theo thứ tự:** `CLAUDE.md` (quy ước) → README này → `app/workflow.py` (nghiệp vụ) → `docs/DATABASE.md` → `docs/DEPLOY.md`. Các file trong `.claude/skills/` tóm tắt quy trình duyệt, quy ước test và checklist triển khai.
+**Đọc theo thứ tự:** `CLAUDE.md` (quy ước) → README này → `app/workflow.py` (nghiệp vụ) → `docs/DATABASE.md` → `docs/DEPLOY.md`. Các file trong `.claude/skills/` tóm tắt quy trình làm việc:
+
+| Skill | Dùng khi |
+| --- | --- |
+| `document-approval-workflow` | Sửa quy trình nộp, duyệt, từ chối, nộp lại chứng từ |
+| `test-conventions` | Thêm hoặc sửa test, chạy test trước khi commit |
+| `azure-deploy-checklist` | Chuẩn bị, chạy và kiểm tra triển khai Azure |
+| `ui-conventions` | Sửa template, CSS, JavaScript (tiếng Việt, CSP không có mã nội tuyến) |
+| `database-change` | Thêm trường, bảng hoặc phương thức repository cho cả hai backend |
+| `security-checklist` | Sửa route, đăng nhập, phân quyền, tệp tải lên; rà trước khi merge |
+| `git-workflow` | Kéo code, commit tiếng Việt, push và mở pull request |
 
 **Quy ước bắt buộc** (chi tiết trong `CLAUDE.md`):
 - Giao diện, tài liệu, chú thích code và trao đổi dùng tiếng Việt có dấu; tên biến, hàm, lớp giữ tiếng Anh.
