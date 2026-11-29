@@ -22,3 +22,13 @@ document.querySelectorAll("input[type=password][data-reveal]").forEach((input) =
   });
   wrap.appendChild(btn);
 });
+
+// Trang demo: bấm một tài khoản mẫu để điền sẵn email và mật khẩu giả vào biểu mẫu.
+document.querySelectorAll("[data-demo-email]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const form = document.querySelector("form.auth-form");
+    form.elements.email.value = button.dataset.demoEmail;
+    form.elements.password.value = button.dataset.demoPassword;
+    form.elements.password.focus();
+  });
+});

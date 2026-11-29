@@ -11,6 +11,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app import create_app  # noqa: E402
+from app.services import DEMO_PASSWORDS  # noqa: E402
 
 AN, BINH = "an.nguyen@example.com", "binh.tran@example.com"
 CUONG, DUNG = "cuong.le@example.com", "dung.pham@example.com"
@@ -51,7 +52,7 @@ class Session:
     def __init__(self, app, email):
         self.client = app.test_client()
         self.client.get("/login")
-        self.post("/login", {"email": email})
+        self.post("/login", {"email": email, "password": DEMO_PASSWORDS[email]})
 
     def post(self, url, data):
         with self.client.session_transaction() as session:

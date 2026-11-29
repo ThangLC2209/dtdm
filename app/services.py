@@ -17,6 +17,17 @@ DEMO_USERS = [
     ("admin@example.com", "Quản trị viên", "admin", "Hành chính - Nhân sự"),
 ]
 
+# Mật khẩu GIẢ của tài khoản demo, công khai trong repo nên chỉ dùng cho AUTH_MODE=demo trên máy cá nhân
+# (cấu hình cloud không cho chạy chế độ demo). Tối thiểu 8 ký tự để dùng được cả ở chế độ password.
+DEMO_PASSWORDS = {
+    "an.nguyen@example.com": "An@12345",
+    "binh.tran@example.com": "Binh@123",
+    "cuong.le@example.com": "Cuong@123",
+    "dung.pham@example.com": "Dung@123",
+    "hoa.vu@example.com": "Hoa@1234",
+    "admin@example.com": "Admin@123",
+}
+
 
 def to_iso(moment: datetime) -> str:
     """datetime có múi giờ -> chuỗi ISO UTC cố định độ rộng (so sánh chuỗi cho đúng thứ tự thời gian)."""

@@ -43,7 +43,7 @@ Triển khai: `deploy/azure-deploy.ps1` (PowerShell, cần `az login`), hướng
 **Azure SQL** (`backends/azure.py`, thiết kế trong `docs/DATABASE.md`): lược đồ chuẩn hóa, repository tự ghép lại dict. `transition` chỉ chèn phần tử mới ở cuối `versions`/`approvals`. Ràng buộc `CHECK` sinh từ `wf.STATUS_LABELS`/`wf.ACTION_LABELS`, và `upgrade_check_constraints` thay ràng buộc cũ khi khởi động. SQLAlchemy bỏ qua `with_for_update()` trên SQL Server, nên khóa dòng dùng gợi ý bảng (`documents_lock_query`, `counter_lock_query`). Khởi động sẽ từ chối nếu phát hiện lược đồ JSON cũ (cột `payload`); khi đó cần chạy `scripts/migrate_sql_schema.py`.
 
 **Xác thực và bảo mật** (`auth.py`, `routes.py`, `config.py`):
-- `AUTH_MODE` là `demo` (chỉ local), `password` hoặc `entra`. `config.validate_config` chặn khởi động khi chạy cloud với cấu hình không an toàn.
+- `AUTH_MODE` là `demo` (chỉ local; đăng nhập bằng email và mật khẩu giả trong `DEMO_PASSWORDS` ở `services.py`, test dùng `Browser(app, email)` đã tự gửi mật khẩu đó), `password` hoặc `entra`. `config.validate_config` chặn khởi động khi chạy cloud với cấu hình không an toàn.
 - `before_request` gắn `g.user` và kiểm tra CSRF cho mọi POST (`session["csrf"]` so với trường form `csrf_token`), trừ `PUBLIC_ENDPOINTS`.
 - Đăng ký email quản trị cần `ADMIN_BOOTSTRAP_CODE`. Giới hạn thử sai (`throttle.py`, lưu trong `app.extensions["throttles"]`) nằm trong bộ nhớ từng tiến trình.
 - Quên mật khẩu (`/forgot-password`, `/reset-password/<token>`) chỉ bật ở chế độ `password` khi có mailer. Token lưu dạng băm SHA-256 qua `repo.create_password_reset`/`consume_password_reset` (dùng một lần). Liên kết trong email dựng từ `PUBLIC_BASE_URL`, không từ header `Host`; trên cloud cấu hình thiếu giá trị này bị chặn khởi động.

@@ -18,7 +18,7 @@ from werkzeug.utils import secure_filename
 from . import auth, preview as previews, reports, worker
 from . import workflow as wf
 from .config import MIN_BOOTSTRAP_CODE_LENGTH
-from .services import log, now_iso, to_iso
+from .services import DEMO_PASSWORDS, log, now_iso, to_iso
 from .xlsx import build_xlsx
 
 VN_TZ = timezone(timedelta(hours=7))
@@ -291,15 +291,31 @@ def login():
         return password_login()
     if mode != "demo":
         abort(404)
+    return demo_login()
+
+
+def demo_login():
+    """Chế độ trình diễn: nhập email và mật khẩu giả của người dùng mẫu để vào trang của người đó."""
+    email = ""
     if request.method == "POST":
-        user = svc().repo.get_user(request.form.get("email", ""))
-        if user is None:
-            abort(400)
-        session["email"] = user["email"]
-        return redirect(url_for("main.dashboard"))
+        email = request.form.get("email", "").strip().lower()[:320]
+        password = request.form.get("password", "")
+        user = svc().repo.get_user(email) if email else None
+        expected = DEMO_PASSWORDS.get(email, "")
+        if user is None or not expected or not hmac.compare_digest(password.encode("utf-8"),
+                                                                   expected.encode("utf-8")):
+            flash("Email hoặc mật khẩu demo không đúng.", "error")
+        else:
+            session.clear()
+            session["email"] = user["email"]
+            return redirect(url_for("main.dashboard"))
     order = list(wf.ROLES)
     people = sorted(svc().repo.list_users(), key=lambda u: (order.index(u["role"]), u["email"]))
-    return render_template("login.html", entra=False, users=people)
+    accounts = [{"name": u["name"], "role": wf.ROLES[u["role"]], "department": u["department"],
+                 "email": u["email"], "password": DEMO_PASSWORDS[u["email"]]}
+                for u in people if u["email"] in DEMO_PASSWORDS]
+    return render_template("login.html", entra=False, demo=True, users=[], email=email,
+                           demo_accounts=accounts)
 
 
 def password_login():

@@ -12,17 +12,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app import auth  # noqa: E402
-from app.services import DEMO_USERS  # noqa: E402
-
-# Mật khẩu giả để demo (tối thiểu 8 ký tự theo quy định của hệ thống)
-DEMO_PASSWORDS = {
-    "an.nguyen@example.com": "An@12345",
-    "binh.tran@example.com": "Binh@123",
-    "cuong.le@example.com": "Cuong@123",
-    "dung.pham@example.com": "Dung@123",
-    "hoa.vu@example.com": "Hoa@1234",
-    "admin@example.com": "Admin@123",
-}
+from app.services import DEMO_PASSWORDS, DEMO_USERS  # noqa: E402
 
 
 def seed_accounts(repo) -> list[tuple[str, str, str]]:

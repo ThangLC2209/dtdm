@@ -90,7 +90,7 @@ python scripts/seed_demo.py
 python main.py
 ```
 
-Mở http://127.0.0.1:8080. Chế độ mặc định là `demo`: dữ liệu lưu JSON trong `data/`, chọn tài khoản mẫu không cần mật khẩu. Chỉ dùng để phát triển và trình diễn, không dùng với dữ liệu thật.
+Mở http://127.0.0.1:8080. Chế độ mặc định là `demo`: dữ liệu lưu JSON trong `data/`. Trang đăng nhập có cùng bố cục với chế độ mật khẩu: **nhập email và mật khẩu giả của một người dùng mẫu thì vào trang của người đó** (bảng bên dưới; bấm một tài khoản trong danh sách trên trang để điền sẵn). Chỉ dùng để phát triển và trình diễn, không dùng với dữ liệu thật.
 
 ### Thử chế độ đăng nhập bằng mật khẩu
 
@@ -109,7 +109,7 @@ python main.py
 
 Mật khẩu chỉ lưu dạng băm (Werkzeug `scrypt`).
 
-**Tài khoản demo có sẵn mật khẩu giả** (chỉ để trình diễn trên máy cá nhân): chạy `python scripts/seed_demo_accounts.py` rồi khởi động ứng dụng với `AUTH_MODE=password`. Script từ chối chạy khi `BACKEND` khác `local`; chạy lại sẽ đặt lại đúng mật khẩu demo.
+**Tài khoản demo và mật khẩu giả** (định nghĩa trong `DEMO_PASSWORDS` ở `app/services.py`, chỉ để trình diễn trên máy cá nhân). Chế độ `demo` dùng ngay các mật khẩu này, không cần chuẩn bị gì thêm. Muốn thử chế độ `password` bằng cùng tài khoản: chạy `python scripts/seed_demo_accounts.py` rồi khởi động với `AUTH_MODE=password`. Script từ chối chạy khi `BACKEND` khác `local`; chạy lại sẽ đặt lại đúng mật khẩu demo.
 
 | Email | Vai trò | Mật khẩu demo |
 | --- | --- | --- |

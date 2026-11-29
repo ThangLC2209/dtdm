@@ -9,6 +9,7 @@ import pytest
 
 from app import create_app
 from app import workflow as wf
+from app.services import DEMO_PASSWORDS
 from tests.office import make_docx, make_xlsx
 
 PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
@@ -59,7 +60,7 @@ class Browser:
     def __init__(self, app, email=None):
         self.client = app.test_client()
         if email:
-            self.post("/login", {"email": email})
+            self.post("/login", {"email": email, "password": DEMO_PASSWORDS[email]})
 
     def csrf(self):
         self.client.get("/healthz")
@@ -181,7 +182,7 @@ def test_upload_over_10_mb_is_refused(app, repo):
 
 def test_post_without_csrf_token_is_refused(app, repo):
     client = app.test_client()
-    client.post("/login", data={"email": AN})
+    client.post("/login", data={"email": AN, "password": DEMO_PASSWORDS[AN]})
     with client.session_transaction() as session:
         assert "email" not in session
     assert client.post("/documents", data={"title": "x"}).status_code == 400
@@ -996,3 +997,59 @@ def test_reset_clears_the_login_lockout(mail_app):
     path = reset_path(mailer.sent[0])
     Browser(mail_app).post(path, {"password": "mat-khau-moi-1", "confirm": "mat-khau-moi-1"})
     assert pw_login(Browser(mail_app), BOSS, "mat-khau-moi-1").status_code == 302
+
+
+# --------------------------------------------------------------------------- đăng nhập demo bằng mật khẩu giả
+@pytest.mark.parametrize("email, name, role_label", [
+    (AN, "Nguyễn Văn An", "Nhân viên"),
+    (CUONG, "Lê Minh Cường", "Trưởng bộ phận"),
+    (HOA, "Vũ Thị Hoa", "Kế toán trưởng"),
+    (ADMIN, "Quản trị viên", "Quản trị viên"),
+])
+def test_demo_login_with_typed_email_and_password_opens_that_users_page(app, email, name, role_label):
+    browser = Browser(app)
+    response = browser.post("/login", {"email": email, "password": DEMO_PASSWORDS[email]})
+    assert response.status_code == 302 and response.headers["Location"].endswith("/")
+    page = browser.get("/").get_data(as_text=True)
+    assert name in page  # thanh bên hiện đúng người vừa đăng nhập
+    with browser.client.session_transaction() as session:
+        assert session["email"] == email
+
+
+def test_demo_login_accepts_email_with_different_case_and_spaces(app):
+    browser = Browser(app)
+    response = browser.post("/login", {"email": f"  {AN.upper()} ", "password": DEMO_PASSWORDS[AN]})
+    assert response.status_code == 302
+    with browser.client.session_transaction() as session:
+        assert session["email"] == AN
+
+
+@pytest.mark.parametrize("email, password", [
+    (AN, "sai-mat-khau"),                 # sai mật khẩu
+    (AN, DEMO_PASSWORDS[CUONG]),          # mật khẩu của người khác
+    (AN, ""),                             # bỏ trống
+    ("khong.co@example.com", "An@12345"),  # email không tồn tại
+])
+def test_demo_login_rejects_wrong_credentials(app, email, password):
+    browser = Browser(app)
+    response = browser.post("/login", {"email": email, "password": password})
+    assert response.status_code == 200 and "Email hoặc mật khẩu demo không đúng" in response.get_data(as_text=True)
+    with browser.client.session_transaction() as session:
+        assert "email" not in session
+    assert browser.get("/").status_code == 302  # vẫn phải đăng nhập
+
+
+def test_demo_login_page_uses_the_email_password_form_and_lists_demo_accounts(app):
+    page = Browser(app).get("/login").get_data(as_text=True)
+    assert 'name="email"' in page and 'name="password"' in page and "data-reveal" in page
+    assert "Chế độ demo" in page and "Tài khoản demo" in page
+    for email, password in DEMO_PASSWORDS.items():
+        assert f'data-demo-email="{email}"' in page and f'data-demo-password="{password}"' in page
+    assert "user-card" not in page  # không còn bảng chọn tài khoản không cần mật khẩu
+    assert not re.search(r"<script(?![^>]*\bsrc=)", page) and "onclick=" not in page  # CSP: không script nội tuyến
+
+
+def test_demo_passwords_are_valid_for_password_mode_too():
+    from app import auth
+    assert set(DEMO_PASSWORDS) == {email for email, *_ in __import__("app.services", fromlist=["DEMO_USERS"]).DEMO_USERS}
+    assert all(auth.MIN_PASSWORD_LENGTH <= len(p) <= auth.MAX_PASSWORD_LENGTH for p in DEMO_PASSWORDS.values())
