@@ -17,6 +17,7 @@ from werkzeug.utils import secure_filename
 
 from . import auth, worker
 from . import workflow as wf
+from .config import MIN_BOOTSTRAP_CODE_LENGTH
 from .services import log, now_iso
 from .xlsx import build_xlsx
 
@@ -54,6 +55,19 @@ PUBLIC_ENDPOINTS = {"main.healthz", "main.pubsub_push", "static"}
 
 def svc():
     return current_app.extensions["svc"]
+
+
+def client_ip() -> str:
+    """IP của máy khách; khi TRUST_PROXY bật, ProxyFix đã thay remote_addr bằng IP thật."""
+    return request.remote_addr or "unknown"
+
+
+def valid_bootstrap_code(sent: str) -> bool:
+    """Mã khởi tạo quản trị do người triển khai giữ trong Key Vault; chưa cấu hình thì từ chối."""
+    expected = current_app.config.get("ADMIN_BOOTSTRAP_CODE") or ""
+    if len(expected) < MIN_BOOTSTRAP_CODE_LENGTH:
+        return False
+    return hmac.compare_digest(sent.encode("utf-8"), expected.encode("utf-8"))
 
 
 # --------------------------------------------------------------------------- hooks
@@ -281,17 +295,33 @@ def password_login():
     """Đăng nhập bằng email và mật khẩu; chỉ tài khoản đã được quản trị viên duyệt mới vào được."""
     email = ""
     if request.method == "POST":
-        email = request.form.get("email", "").strip().lower()
+        email = request.form.get("email", "").strip().lower()[:320]
         password = request.form.get("password", "")
+        limits = current_app.extensions["throttles"]
+        ip = client_ip()
+        # Chặn trước khi băm mật khẩu: tài khoản bị dò hoặc IP dò quá nhiều đều phải chờ
+        wait = max(limits["login_email"].retry_after(email) if email else 0,
+                   limits["login_ip"].retry_after(ip))
+        if wait:
+            log("WARNING", "Đăng nhập bị chặn vì thử sai quá nhiều lần", email=email, ip=ip)
+            flash(f"Bạn đã thử sai quá nhiều lần. Hãy thử lại sau khoảng {-(-wait // 60)} phút.",
+                  "error")
+            return render_template("login.html", entra=False, password_mode=True, users=[],
+                                   email=email), 429
         user = svc().repo.get_user(email) if email else None
         if not auth.verify_password(user, password):
-            log("WARNING", "Đăng nhập mật khẩu thất bại", email=email)
+            # Email không tồn tại cũng bị đếm để không lộ email nào có tài khoản
+            if email:
+                limits["login_email"].hit(email)
+            limits["login_ip"].hit(ip)
+            log("WARNING", "Đăng nhập mật khẩu thất bại", email=email, ip=ip)
             flash("Email hoặc mật khẩu không đúng.", "error")
         elif user.get("status") == auth.PENDING:
             flash("Tài khoản đang chờ quản trị viên duyệt. Vui lòng thử lại sau.", "error")
         elif not auth.is_active(user):
             flash("Tài khoản đã bị khóa. Hãy liên hệ quản trị viên.", "error")
         else:
+            limits["login_email"].reset(email)
             # Tạo phiên mới để tránh session fixation
             session.clear()
             session["email"] = user["email"]
@@ -309,6 +339,15 @@ def register():
         return redirect(url_for("main.dashboard"))
     form = {"email": "", "name": "", "department": wf.DEPARTMENTS[0]}
     if request.method == "POST":
+        limits = current_app.extensions["throttles"]
+        ip = client_ip()
+        # Mỗi lượt gửi form đều tính, kể cả thất bại: chống spam tài khoản và dò mã khởi tạo
+        if limits["register_ip"].blocked(ip):
+            log("WARNING", "Đăng ký bị chặn vì gửi quá nhiều lần", ip=ip)
+            flash("Bạn đã gửi quá nhiều yêu cầu đăng ký. Hãy thử lại sau.", "error")
+            return render_template("register.html", form=form,
+                                   min_length=auth.MIN_PASSWORD_LENGTH), 429
+        limits["register_ip"].hit(ip)
         form = {
             "email": request.form.get("email", "").strip().lower(),
             "name": request.form.get("name", "").strip()[:80],
@@ -317,6 +356,7 @@ def register():
         password = request.form.get("password", "")
         confirm = request.form.get("confirm", "")
         repo = svc().repo
+        is_admin = form["email"] in current_app.config["ADMIN_EMAILS"]
         error = None
         if "@" not in form["email"] or len(form["email"]) > 320 or not form["name"]:
             error = "Hãy nhập họ tên và email hợp lệ."
@@ -324,16 +364,21 @@ def register():
             error = "Bộ phận không hợp lệ."
         elif len(password) < auth.MIN_PASSWORD_LENGTH:
             error = f"Mật khẩu cần tối thiểu {auth.MIN_PASSWORD_LENGTH} ký tự."
+        elif len(password) > auth.MAX_PASSWORD_LENGTH:
+            error = f"Mật khẩu tối đa {auth.MAX_PASSWORD_LENGTH} ký tự."
         elif password != confirm:
             error = "Mật khẩu nhập lại không khớp."
+        elif is_admin and not valid_bootstrap_code(request.form.get("bootstrap_code", "")):
+            # Không ai nhận quyền quản trị chỉ vì biết hoặc đăng ký trước một địa chỉ email
+            log("WARNING", "Đăng ký email quản trị với mã khởi tạo sai", email=form["email"], ip=ip)
+            error = "Email quản trị cần mã khởi tạo hợp lệ do người triển khai hệ thống cung cấp."
         elif repo.get_user(form["email"]) is not None:
             error = "Email này đã được đăng ký. Hãy đăng nhập hoặc liên hệ quản trị viên."
         if error:
             flash(error, "error")
         else:
-            # Email trong ADMIN_EMAILS được kích hoạt ngay làm quản trị viên đầu tiên;
-            # mọi người khác là nhân viên chờ duyệt, không tự nhận quyền cao.
-            is_admin = form["email"] in current_app.config["ADMIN_EMAILS"]
+            # Email trong ADMIN_EMAILS kèm đúng mã khởi tạo được kích hoạt ngay làm quản trị viên
+            # đầu tiên; mọi người khác là nhân viên chờ duyệt, không tự nhận quyền cao.
             repo.upsert_user({
                 "email": form["email"], "name": form["name"], "department": form["department"],
                 "role": "admin" if is_admin else "employee",
@@ -403,7 +448,7 @@ def entra_callback():
     issuer_tid = claims.get("tid")
     if issuer_tid != config["AZURE_TENANT_ID"]:
         abort(401)
-    email = (claims.get("preferred_username") or claims.get("email") or "").lower()
+    email = auth.entra_email(claims)
     if not email:
         abort(401)
     session.clear()

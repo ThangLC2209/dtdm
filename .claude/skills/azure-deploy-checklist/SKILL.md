@@ -27,7 +27,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 
 ## C. Sau khi chạy
 - [ ] Mở `https://<địa-chỉ>/healthz`. Phải trả về trạng thái sống.
-- [ ] Đăng ký tài khoản bằng email trong `-AdminEmails` tại `/register`. Tài khoản này được kích hoạt ngay.
+- [ ] Lấy mã từ Key Vault (secret `admin-bootstrap-code`), rồi đăng ký bằng email trong `-AdminEmails` tại `/register` kèm mã đó. Không có mã thì không tạo được quản trị viên.
 - [ ] Đăng nhập thử bằng tài khoản quản trị, kiểm tra trang Người dùng.
 - [ ] Nộp một chứng từ thử với tệp PDF nhỏ, kiểm tra xuất hiện trong danh sách.
 - [ ] Duyệt chứng từ thử qua cấp 1 (và cấp 2 nếu số tiền vượt hạn mức).

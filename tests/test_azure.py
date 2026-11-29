@@ -232,17 +232,44 @@ def test_worker_creates_notifications_from_event(repo):
     ({"SECRET_KEY": "ngan"}, "SECRET_KEY"),
     ({"AUTH_MODE": "demo"}, "AUTH_MODE=demo"),
     ({"ADMIN_EMAILS": []}, "ADMIN_EMAILS"),
+    ({"ADMIN_BOOTSTRAP_CODE": ""}, "ADMIN_BOOTSTRAP_CODE"),
+    ({"ADMIN_BOOTSTRAP_CODE": "ngan"}, "ADMIN_BOOTSTRAP_CODE"),
 ])
 def test_cloud_config_rejects_unsafe_settings(overrides, problem):
     config = {**load_config(), "BACKEND": "azure", "AUTH_MODE": "password",
-              "SECRET_KEY": "x" * 40, "ADMIN_EMAILS": ["admin@congty.vn"], **overrides}
+              "SECRET_KEY": "x" * 40, "ADMIN_EMAILS": ["admin@congty.vn"],
+              "ADMIN_BOOTSTRAP_CODE": "m" * 32, **overrides}
     with pytest.raises(RuntimeError, match=problem):
         validate_config(config)
 
 
 def test_cloud_config_accepts_safe_settings():
     validate_config({**load_config(), "BACKEND": "azure", "AUTH_MODE": "password",
-                     "SECRET_KEY": "x" * 40, "ADMIN_EMAILS": ["admin@congty.vn"]})
+                     "SECRET_KEY": "x" * 40, "ADMIN_EMAILS": ["admin@congty.vn"],
+                     "ADMIN_BOOTSTRAP_CODE": "m" * 32})
+
+
+def test_bootstrap_code_is_not_required_outside_password_mode():
+    validate_config({**load_config(), "BACKEND": "azure", "AUTH_MODE": "entra",
+                     "SECRET_KEY": "x" * 40, "ADMIN_EMAILS": ["admin@congty.vn"],
+                     "ADMIN_BOOTSTRAP_CODE": ""})
+
+
+def test_sql_server_row_locks_are_emitted_for_documents_and_counters():
+    """SQL Server bỏ qua FOR UPDATE nên khóa phải nằm trong gợi ý bảng; thiếu là mất khóa âm thầm."""
+    from sqlalchemy.dialects import mssql, postgresql
+    doc_sql = str(azure.documents_lock_query(azure.documents.c.id == "d1").compile(dialect=mssql.dialect()))
+    assert "WITH (UPDLOCK, ROWLOCK)" in doc_sql
+    counter_sql = str(azure.counter_lock_query("documents-2026").compile(dialect=mssql.dialect()))
+    assert "UPDLOCK" in counter_sql and "HOLDLOCK" in counter_sql  # khóa cả khi dòng chưa tồn tại
+    # Dialect khác giữ FOR UPDATE chuẩn, không dính gợi ý của SQL Server
+    pg_sql = str(azure.documents_lock_query(azure.documents.c.id == "d1").compile(dialect=postgresql.dialect()))
+    assert "FOR UPDATE" in pg_sql and "UPDLOCK" not in pg_sql
+
+
+def test_document_codes_are_sequential_and_unique(repo):
+    codes = [repo.next_code() for _ in range(5)]
+    assert codes == sorted(set(codes)) and len(codes) == 5
 
 
 def test_create_app_refuses_unsafe_cloud_config():

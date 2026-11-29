@@ -301,17 +301,23 @@ def test_pubsub_push_is_idempotent(tmp_path):
 
 # --------------------------------------------------------------------------- đăng nhập mật khẩu
 BOSS, NEW = "boss@congty.vn", "nv.moi@congty.vn"
+BOOT = "ma-khoi-tao-test-0123456789"  # mã khởi tạo quản trị dùng trong test (>= 16 ký tự)
 
 
 @pytest.fixture
 def pw_app(tmp_path):
     return create_app({"BACKEND": "local", "AUTH_MODE": "password", "DATA_DIR": str(tmp_path),
-                       "TESTING": True, "SECRET_KEY": "test", "ADMIN_EMAILS": [BOSS]})
+                       "TESTING": True, "SECRET_KEY": "test", "ADMIN_EMAILS": [BOSS],
+                       "ADMIN_BOOTSTRAP_CODE": BOOT})
 
 
-def register(browser, email, password="matkhau-123", confirm=None, name="Người Mới"):
+def register(browser, email, password="matkhau-123", confirm=None, name="Người Mới", code=None):
+    # Email quản trị mặc định kèm đúng mã khởi tạo; truyền `code` khác để thử trường hợp sai
+    if code is None:
+        code = BOOT if email == BOSS else ""
     return browser.post("/register", {"email": email, "name": name, "department": "Kỹ thuật",
-                                      "password": password, "confirm": confirm or password})
+                                      "password": password, "confirm": confirm or password,
+                                      "bootstrap_code": code})
 
 
 def pw_login(browser, email, password="matkhau-123"):
@@ -393,3 +399,116 @@ def test_employee_cannot_approve(pw_app):
 
 def test_register_page_is_closed_outside_password_mode(app):
     assert app.test_client().get("/register").status_code == 404
+
+
+# --------------------------------------------------------------------------- bảo mật đăng nhập
+def test_admin_email_cannot_be_claimed_without_the_bootstrap_code(pw_app):
+    repo = pw_app.extensions["svc"].repo
+    for code in ("", "sai-ma-khoi-tao-0123456789", BOOT[:-1], BOOT + "x"):
+        register(Browser(pw_app), BOSS, code=code)
+        assert repo.get_user(BOSS) is None  # không tạo tài khoản, người triển khai vẫn đăng ký được sau
+    register(Browser(pw_app), BOSS)  # đúng mã
+    assert repo.get_user(BOSS)["role"] == "admin" and repo.get_user(BOSS)["status"] == "active"
+
+
+def test_admin_registration_is_refused_when_no_bootstrap_code_is_configured(tmp_path):
+    app = create_app({"BACKEND": "local", "AUTH_MODE": "password", "DATA_DIR": str(tmp_path),
+                      "TESTING": True, "SECRET_KEY": "test", "ADMIN_EMAILS": [BOSS],
+                      "ADMIN_BOOTSTRAP_CODE": ""})
+    register(Browser(app), BOSS, code="")
+    assert app.extensions["svc"].repo.get_user(BOSS) is None  # chưa cấu hình thì không ai nhận quyền
+
+
+def test_bootstrap_code_does_not_make_other_emails_admin(pw_app):
+    repo = pw_app.extensions["svc"].repo
+    register(Browser(pw_app), NEW, code=BOOT)
+    assert repo.get_user(NEW)["role"] == "employee" and repo.get_user(NEW)["status"] == "pending"
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def test_login_is_blocked_after_repeated_failures_then_recovers(pw_app):
+    register(Browser(pw_app), BOSS)
+    clock = FakeClock()
+    for throttle in pw_app.extensions["throttles"].values():
+        throttle.clock = clock
+    attacker = Browser(pw_app)
+    for _ in range(10):
+        assert pw_login(attacker, BOSS, "sai-mat-khau").status_code == 200
+    # Mật khẩu đúng cũng bị chặn trong lúc khóa: kẻ dò không biết đã đoán trúng hay chưa
+    assert pw_login(attacker, BOSS).status_code == 429
+    assert attacker.get("/").status_code == 302
+    clock.now += 15 * 60 + 1
+    assert pw_login(attacker, BOSS).status_code == 302
+    assert attacker.get("/").status_code == 200
+
+
+def test_successful_login_clears_the_failure_count(pw_app):
+    register(Browser(pw_app), BOSS)
+    b = Browser(pw_app)
+    for _ in range(9):
+        pw_login(b, BOSS, "sai-mat-khau")
+    assert pw_login(b, BOSS).status_code == 302  # lần thứ 10 đúng: chưa bị chặn
+    b2 = Browser(pw_app)
+    for _ in range(9):  # đếm lại từ 0, nên 9 lần sai nữa vẫn chưa bị chặn
+        assert pw_login(b2, BOSS, "sai-mat-khau").status_code == 200
+
+
+def test_unknown_email_failures_are_counted_too(pw_app):
+    b = Browser(pw_app)
+    for _ in range(10):
+        assert pw_login(b, "khong.co@congty.vn", "mat-khau-bat-ky").status_code == 200
+    assert pw_login(b, "khong.co@congty.vn").status_code == 429  # không lộ email nào có tài khoản
+
+
+def test_registration_is_limited_per_ip(pw_app):
+    repo = pw_app.extensions["svc"].repo
+    b = Browser(pw_app)
+    for i in range(10):
+        register(b, f"nv{i}@congty.vn")
+    assert register(b, "nv-qua-han@congty.vn").status_code == 429
+    assert repo.get_user("nv-qua-han@congty.vn") is None
+
+
+def test_overlong_passwords_are_refused(pw_app):
+    repo = pw_app.extensions["svc"].repo
+    register(Browser(pw_app), NEW, password="a" * 129)
+    assert repo.get_user(NEW) is None
+    register(Browser(pw_app), BOSS)
+    b = Browser(pw_app)
+    assert pw_login(b, BOSS, "a" * 5000).status_code == 200  # bị từ chối, không băm chuỗi khổng lồ
+    assert b.get("/").status_code == 302
+
+
+def test_throttle_uses_the_forwarded_client_ip_behind_a_proxy(tmp_path):
+    app = create_app({"BACKEND": "local", "AUTH_MODE": "password", "DATA_DIR": str(tmp_path),
+                      "TESTING": True, "SECRET_KEY": "test", "ADMIN_EMAILS": [BOSS],
+                      "ADMIN_BOOTSTRAP_CODE": BOOT, "TRUST_PROXY": True})
+    app.extensions["throttles"]["login_ip"].limit = 3  # hạ giới hạn cho test nhanh (scrypt tốn CPU)
+
+    def attempt(ip, n):
+        client = app.test_client()
+        client.get("/login", headers={"X-Forwarded-For": ip})
+        with client.session_transaction() as session:
+            token = session["csrf"]
+        return client.post("/login", data={"csrf_token": token, "email": f"x{n}@congty.vn",
+                                           "password": "mat-khau-bat-ky"},
+                           headers={"X-Forwarded-For": ip}, environ_base={"REMOTE_ADDR": "10.0.0.1"})
+
+    for n in range(3):
+        assert attempt("203.0.113.7", n).status_code == 200
+    assert attempt("203.0.113.7", 4).status_code == 429   # IP thật bị chặn
+    assert attempt("203.0.113.8", 5).status_code == 200   # IP khác sau cùng một proxy thì không
+
+
+def test_entra_identity_uses_upn_and_ignores_the_unverified_email_claim():
+    from app import auth
+    assert auth.entra_email({"preferred_username": "An@Congty.vn", "email": "admin@congty.vn"}) == "an@congty.vn"
+    assert auth.entra_email({"email": "admin@congty.vn"}) == ""  # chỉ có claim email: từ chối
+    assert auth.entra_email({"preferred_username": "khong-phai-email"}) == ""

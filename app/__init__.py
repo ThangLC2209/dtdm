@@ -4,10 +4,12 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from flask import Flask
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .config import load_config, validate_config
 from .routes import bp
 from .services import build_services
+from .throttle import Throttle
 
 VN_TZ = timezone(timedelta(hours=7))
 
@@ -34,6 +36,15 @@ def create_app(overrides: dict | None = None) -> Flask:
     if overrides:
         app.config.update(overrides)
     validate_config(app.config)
+    if app.config["TRUST_PROXY"]:
+        # Sau ingress của Container Apps: lấy IP máy khách và giao thức https từ X-Forwarded-*
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+    # Giới hạn thử sai theo cửa sổ trượt (xem app/throttle.py)
+    app.extensions["throttles"] = {
+        "login_email": Throttle(limit=10, window_seconds=15 * 60),
+        "login_ip": Throttle(limit=30, window_seconds=15 * 60),
+        "register_ip": Throttle(limit=10, window_seconds=60 * 60),
+    }
     app.extensions["svc"] = build_services(app.config)
     app.jinja_env.filters.update(money=format_money, vntime=format_time, filesize=format_size)
     app.register_blueprint(bp)

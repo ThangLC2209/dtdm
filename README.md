@@ -39,18 +39,21 @@ Dùng khi chưa có Microsoft Entra ID nhưng vẫn cần tài khoản thật th
 ```powershell
 $env:AUTH_MODE = "password"
 $env:ADMIN_EMAILS = "admin@congty.vn"
+$env:ADMIN_BOOTSTRAP_CODE = "<chuỗi-ngẫu-nhiên-tối-thiểu-16-ký-tự>"
 $env:SECRET_KEY = "<chuỗi-ngẫu-nhiên-tối-thiểu-32-byte>"
 python main.py
 ```
 
 Luồng sử dụng:
 
-1. Quản trị viên vào `/register`, đăng ký bằng email nằm trong `ADMIN_EMAILS`. Tài khoản này được kích hoạt ngay với quyền quản trị.
+1. Quản trị viên vào `/register`, đăng ký bằng email nằm trong `ADMIN_EMAILS` **kèm đúng mã** `ADMIN_BOOTSTRAP_CODE` ở ô "Mã khởi tạo quản trị". Tài khoản này được kích hoạt ngay với quyền quản trị. Nhập sai hoặc thiếu mã thì không tạo tài khoản, và chưa cấu hình mã thì không ai tạo được tài khoản quản trị.
 2. Nhân viên vào `/register`, nhập họ tên, email, bộ phận và mật khẩu (tối thiểu 8 ký tự). Tài khoản ở trạng thái **Chờ duyệt** và chưa đăng nhập được.
 3. Quản trị viên vào **Người dùng**, chọn vai trò và bộ phận cho từng đăng ký rồi bấm **Duyệt** (hoặc **Từ chối**).
 4. Từ đó nhân viên đăng nhập tại `/login` bằng email và mật khẩu đã đăng ký. Quản trị viên có thể **Khóa** hoặc **Mở khóa** tài khoản bất cứ lúc nào; tài khoản bị khóa mất quyền ngay ở thao tác kế tiếp.
 
-Mật khẩu chỉ lưu dạng băm (Werkzeug `scrypt`), không lưu bản gốc. Hãy đăng ký email quản trị ngay sau khi triển khai, vì ai đăng ký email trong `ADMIN_EMAILS` trước sẽ nhận quyền quản trị. Chế độ này chưa có giới hạn số lần đăng nhập sai và chưa có chức năng quên mật khẩu.
+Mật khẩu chỉ lưu dạng băm (Werkzeug `scrypt`), không lưu bản gốc. Quyền quản trị đầu tiên chỉ cấp cho người giữ `ADMIN_BOOTSTRAP_CODE` (trên Azure là secret `admin-bootstrap-code` trong Key Vault), nên đăng ký trước bằng email quản trị không chiếm được quyền.
+
+Bảo vệ chống dò mật khẩu: một email bị chặn 15 phút sau 10 lần nhập sai, một IP bị chặn 15 phút sau 30 lần sai, và một IP chỉ được gửi 10 lượt đăng ký mỗi giờ (mật khẩu dài tối đa 128 ký tự). Bộ đếm nằm trong bộ nhớ từng tiến trình nên khi chạy nhiều bản, giới hạn thực tế là bội số của các con số trên. Chế độ này chưa có chức năng quên mật khẩu, và quản trị viên chưa thể đặt mật khẩu hộ cho tài khoản do mình thêm ở trang **Người dùng**.
 
 Chạy kiểm thử:
 
@@ -83,6 +86,8 @@ Tạo Azure SQL Database, Storage Account, Service Bus namespace/queue và Azure
 | `AZURE_REDIRECT_URI` | URL callback tuyệt đối, ví dụ `https://<host>/auth/callback` |
 | `AZURE_POST_LOGOUT_REDIRECT_URI` | Đường dẫn sau đăng xuất; mặc định `/login` |
 | `ADMIN_EMAILS` | Email quản trị khởi tạo, cách nhau bằng dấu phẩy |
+| `ADMIN_BOOTSTRAP_CODE` | Chỉ cho `AUTH_MODE=password`: mã (tối thiểu 16 ký tự) phải nhập khi đăng ký email quản trị; lấy từ Key Vault |
+| `TRUST_PROXY` | `1` để tin `X-Forwarded-*` của ingress (lấy IP và https thật); mặc định `1` khi `BACKEND` là `azure` hoặc `gcp` |
 | `AZURE_SQL_URL` | SQLAlchemy URL đến Azure SQL |
 | `AZURE_STORAGE_ACCOUNT_URL` | `https://<storage>.blob.core.windows.net` |
 | `AZURE_STORAGE_CONTAINER` | Private container; mặc định `documents` |

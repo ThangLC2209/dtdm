@@ -16,6 +16,8 @@ REJECTED = "rejected"  # quản trị viên từ chối hoặc khóa
 STATUS_LABELS = {PENDING: "Chờ duyệt", ACTIVE: "Đang hoạt động", REJECTED: "Đã khóa"}
 
 MIN_PASSWORD_LENGTH = 8
+# Giới hạn trên để không ai bắt máy chủ băm chuỗi hàng megabyte (tốn CPU của scrypt)
+MAX_PASSWORD_LENGTH = 128
 
 # Hash giả để so sánh khi email không tồn tại, tránh lộ email qua thời gian phản hồi
 _DUMMY_HASH = generate_password_hash("khong-dung-mat-khau-nay")
@@ -25,7 +27,19 @@ def hash_password(password: str) -> str:
     return generate_password_hash(password)
 
 
+def entra_email(claims: dict) -> str:
+    """Email lấy từ UPN (`preferred_username`) của tenant đã được kiểm tra `tid`.
+
+    Cố ý không dùng claim `email`: claim này không được Microsoft đảm bảo là đã xác minh
+    nên không an toàn để quyết định quyền (nhất là việc khớp với ADMIN_EMAILS).
+    """
+    value = (claims.get("preferred_username") or "").strip().lower()
+    return value if "@" in value else ""
+
+
 def verify_password(user: dict | None, password: str) -> bool:
+    if len(password) > MAX_PASSWORD_LENGTH:
+        return False
     if not user or not user.get("password_hash"):
         check_password_hash(_DUMMY_HASH, password)
         return False
@@ -42,7 +56,7 @@ def resolve_user(app, repo) -> dict | None:
         claims = session.get("entra_user")
         if not claims:
             return None
-        email = (claims.get("preferred_username") or claims.get("email") or "").lower()
+        email = entra_email(claims)
         if not email:
             return None
         user = repo.get_user(email)

@@ -18,6 +18,9 @@
       </label>
       <label>Mật khẩu <input type="password" name="password" minlength="{{ min_length }}" autocomplete="new-password" required></label>
       <label>Nhập lại mật khẩu <input type="password" name="confirm" minlength="{{ min_length }}" autocomplete="new-password" required></label>
+      <label>Mã khởi tạo quản trị <span class="muted">(chỉ dành cho quản trị viên đầu tiên)</span>
+        <input type="password" name="bootstrap_code" maxlength="128" autocomplete="off">
+      </label>
       <button class="btn btn-primary login-submit" type="submit">Gửi đăng ký</button>
     </form>
     <small class="login-note">Đã có tài khoản? <a href="{{ url_for('main.login') }}">Đăng nhập</a></small>

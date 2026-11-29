@@ -193,6 +193,27 @@ def _enable_sqlite_foreign_keys(engine) -> None:
         cursor.close()
 
 
+def _locked(query, table, hint: str):
+    """Khóa dòng đọc ra để đọc-sửa-ghi an toàn khi nhiều người thao tác cùng lúc.
+
+    SQL Server không có `FOR UPDATE` (SQLAlchemy bỏ qua `with_for_update()` trên dialect này),
+    nên phải dùng gợi ý bảng. Các dialect khác vẫn dùng `FOR UPDATE` như thường.
+    """
+    return query.with_for_update().with_hint(table, hint, "mssql")
+
+
+def documents_lock_query(where):
+    """Khóa dòng chứng từ: người thứ hai phải chờ tới khi giao dịch của người thứ nhất kết thúc."""
+    return _locked(select(documents.c.id).where(where), documents, "WITH (UPDLOCK, ROWLOCK)")
+
+
+def counter_lock_query(name: str):
+    """Đọc bộ đếm kèm khóa dải khóa (HOLDLOCK): khóa cả khi dòng chưa tồn tại, nên hai yêu cầu
+    đầu tiên trong năm không cùng chèn dòng bộ đếm hoặc cấp trùng số."""
+    return _locked(select(counters.c.value).where(counters.c.name == name), counters,
+                   "WITH (UPDLOCK, HOLDLOCK)")
+
+
 def has_legacy_schema(engine) -> bool:
     """Bảng `documents` có cột `payload` nghĩa là đang dùng lược đồ JSON cũ."""
     inspector = inspect(engine)
@@ -281,7 +302,7 @@ class AzureSQLRepo:
         """Đọc chứng từ kèm phiên bản tệp và lượt duyệt, ghép tên người từ bảng users."""
         if lock:
             # Khóa riêng dòng chứng từ (không kèm phép nối) để giữ đúng một dòng bị khóa
-            conn.execute(select(documents.c.id).where(where).with_for_update()).all()
+            conn.execute(documents_lock_query(where)).all()
         query = (select(documents, users.c.name.label("submitter_name"))
                  .join(users, users.c.email == documents.c.submitter_email))
         if where is not None:
@@ -339,7 +360,7 @@ class AzureSQLRepo:
         year = datetime.now(VN_TZ).year
         name = f"documents-{year}"
         with self.engine.begin() as conn:
-            row = conn.execute(select(counters.c.value).where(counters.c.name == name).with_for_update()).first()
+            row = conn.execute(counter_lock_query(name)).first()
             value = row[0] + 1 if row else 1
             if row:
                 conn.execute(update(counters).where(counters.c.name == name).values(value=value))

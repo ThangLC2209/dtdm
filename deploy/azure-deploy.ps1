@@ -194,6 +194,17 @@ if (-not (Test-Az keyvault secret show --vault-name $Names.KeyVault --name secre
   Invoke-Az keyvault secret set --vault-name $Names.KeyVault --name secret-key --value $secretKey -o none
 }
 $Secrets = @("secret-key=keyvaultref:${KvUri}secrets/secret-key,identityref:$($Identity.id)")
+if ($AuthMode -eq "password") {
+  # Mã khởi tạo quản trị: chỉ người có quyền đọc Key Vault (người triển khai) mới có mã này,
+  # nên không ai chiếm được tài khoản quản trị đầu tiên chỉ bằng cách đăng ký trước.
+  if (-not (Test-Az keyvault secret show --vault-name $Names.KeyVault --name admin-bootstrap-code)) {
+    $codeBytes = New-Object byte[] 24
+    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($codeBytes)
+    $bootstrapCode = [BitConverter]::ToString($codeBytes).Replace("-", "").ToLower()
+    Invoke-Az keyvault secret set --vault-name $Names.KeyVault --name admin-bootstrap-code --value $bootstrapCode -o none
+  }
+  $Secrets += "admin-bootstrap-code=keyvaultref:${KvUri}secrets/admin-bootstrap-code,identityref:$($Identity.id)"
+}
 if ($AuthMode -eq "entra") {
   $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto(
     [Runtime.InteropServices.Marshal]::SecureStringToBSTR($EntraClientSecret))
@@ -219,6 +230,9 @@ $EnvVars = @(
   "AZURE_SERVICEBUS_NAMESPACE=$($Names.ServiceBus)",
   "AZURE_SERVICEBUS_QUEUE=$($Names.Queue)"
 )
+if ($AuthMode -eq "password") {
+  $EnvVars += "ADMIN_BOOTSTRAP_CODE=secretref:admin-bootstrap-code"
+}
 if ($AuthMode -eq "entra") {
   $EnvVars += "AZURE_TENANT_ID=$TenantId", "AZURE_CLIENT_ID=$EntraClientId",
               "AZURE_CLIENT_SECRET=secretref:entra-client-secret"
@@ -272,7 +286,11 @@ if (-not $SqlGranted) {
   Write-Host "Sau đó khởi động lại: az containerapp revision restart (hoặc chạy lại script này)."
 }
 if ($AuthMode -eq "password") {
-  Write-Host "`nVào https://$Fqdn/register và đăng ký bằng email quản trị ($AdminEmails) NGAY để nhận quyền quản trị."
+  Write-Host "`nTạo tài khoản quản trị đầu tiên:" -ForegroundColor Yellow
+  Write-Host "  1. Lấy mã khởi tạo (chỉ người có quyền đọc Key Vault xem được; không chia sẻ mã này):"
+  Write-Host "     az keyvault secret show --vault-name $($Names.KeyVault) --name admin-bootstrap-code --query value -o tsv"
+  Write-Host "  2. Mở https://$Fqdn/register, đăng ký bằng email quản trị ($AdminEmails) và nhập mã vào ô 'Mã khởi tạo quản trị'."
+  Write-Host "Không có mã này thì không ai nhận được quyền quản trị, kể cả khi đăng ký trước bằng email quản trị."
 } else {
   Write-Host "`nThêm Redirect URI vào App registration: https://$Fqdn/auth/callback"
 }

@@ -100,10 +100,15 @@ Bước này chỉ cần khi script in ra dòng **"BƯỚC BẮT BUỘC CÒN L�
 
 ## Bước 6: Tạo tài khoản quản trị
 
-1. Mở `https://<địa-chỉ>/register`.
-2. Đăng ký **ngay** bằng đúng email đã truyền vào `-AdminEmails`. Tài khoản này được kích hoạt với quyền quản trị.
+1. Lấy mã khởi tạo quản trị từ Key Vault (script đã tạo sẵn và giao cho ứng dụng; chỉ người có quyền đọc Key Vault xem được):
 
-> Ai đăng ký email quản trị trước sẽ nhận quyền quản trị, nên hãy làm bước này ngay sau khi triển khai.
+   ```powershell
+   az keyvault secret show --vault-name <tiền-tố>-kv --name admin-bootstrap-code --query value -o tsv
+   ```
+
+2. Mở `https://<địa-chỉ>/register`, đăng ký bằng đúng email đã truyền vào `-AdminEmails` và dán mã vào ô **Mã khởi tạo quản trị**. Tài khoản này được kích hoạt với quyền quản trị.
+
+> Không có mã thì không ai nhận được quyền quản trị, kể cả khi biết hoặc đăng ký trước bằng email quản trị. Đừng chia sẻ mã này; nó chỉ cần dùng một lần cho tài khoản quản trị đầu tiên.
 
 Sau đó:
 - Nhân viên tự đăng ký tại `/register`. Tài khoản ở trạng thái **Chờ duyệt**.
@@ -147,7 +152,9 @@ Khi code thay đổi, chạy lại lệnh ở Bước 4. Script giữ nguyên d�
 | Script báo không chạy được file `.ps1` | Windows chặn script | Chạy lệnh `Set-ExecutionPolicy` ở Bước 4 |
 | Lỗi quyền khi tạo role assignment | Tài khoản không phải Owner | Nhờ người có quyền Owner chạy, hoặc cấp thêm quyền User Access Administrator |
 | Trang web lỗi 500, log báo lỗi đăng nhập SQL | Chưa cấp quyền SQL | Làm Bước 5 |
-| Log báo `Cấu hình không hợp lệ` | Thiếu `SECRET_KEY` hoặc `ADMIN_EMAILS` | Chạy lại script, kiểm tra tham số `-AdminEmails` |
+| Log báo `Cấu hình không hợp lệ` | Thiếu `SECRET_KEY`, `ADMIN_EMAILS` hoặc `ADMIN_BOOTSTRAP_CODE` | Chạy lại script, kiểm tra tham số `-AdminEmails` |
+| Đăng ký email quản trị báo cần mã khởi tạo | Chưa nhập hoặc nhập sai mã | Lấy lại mã bằng lệnh ở Bước 6 |
+| Đăng nhập báo "thử sai quá nhiều lần" (HTTP 429) | Email bị chặn 15 phút sau 10 lần sai, IP sau 30 lần | Chờ hết thời gian chặn rồi thử lại |
 | Không có thông báo khi nộp hoặc duyệt chứng từ | Worker không chạy | Xem log worker ở Bước 7 |
 | Tên tài nguyên bị trùng | Tên toàn cầu (Storage, ACR, Key Vault) đã có người dùng | Chạy lại với `-Prefix` khác |
 
