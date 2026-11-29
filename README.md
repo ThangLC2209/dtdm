@@ -29,6 +29,7 @@
 
 **Người dùng và bảo mật**
 - Ba chế độ đăng nhập: `demo` (chỉ chạy local), `password` (email và mật khẩu, mặc định khi triển khai), `entra` (Microsoft Entra ID).
+- Trang đăng nhập, đăng ký, quên và đặt lại mật khẩu dùng chung bố cục doanh nghiệp (cột giới thiệu bên trái, thẻ biểu mẫu bên phải; trên điện thoại chỉ còn thẻ biểu mẫu). Ô mật khẩu có nút **Hiện/Ẩn**.
 - Ở chế độ `password`: nhân viên tự đăng ký và chờ duyệt; quản trị viên duyệt, khóa, mở khóa; **quản trị viên đặt mật khẩu tạm** khi thêm người dùng và **đặt lại mật khẩu** khi người dùng quên; người dùng **tự đổi mật khẩu**; khi đã bật email, người dùng **tự quên mật khẩu** qua liên kết gửi về email (hiệu lực `RESET_TOKEN_MINUTES` phút, dùng một lần, mỗi email tối đa 3 yêu cầu mỗi giờ).
 - Quản trị viên đầu tiên chỉ tạo được khi có **mã khởi tạo** (`ADMIN_BOOTSTRAP_CODE`, trên Azure nằm trong Key Vault).
 - Chống dò mật khẩu: một email bị chặn 15 phút sau 10 lần sai, một IP sau 30 lần sai; một IP chỉ được gửi 10 lượt đăng ký mỗi giờ.
@@ -67,7 +68,9 @@ app/
     local.py                JSON + thư mục tệp (phát triển, test)
     azure.py                Azure SQL (lược đồ chuẩn hóa), Blob Storage, Service Bus
     gcp.py                  Firestore, Cloud Storage, Pub/Sub (bản cũ, giữ để tham khảo)
-  templates/, static/       Giao diện tiếng Việt; static/viewer.js là trình xem trước, static/vendor/pdfjs là pdf.js
+  templates/, static/       Giao diện tiếng Việt. templates/_auth.html là khung chung của các trang xác thực;
+                            static/auth.js thêm nút Hiện/Ẩn mật khẩu; static/viewer.js là trình xem trước;
+                            static/vendor/pdfjs là pdf.js. Không có script nội tuyến vì CSP chỉ cho script cùng nguồn
 tests/                      pytest: workflow, HTTP, backend Azure, báo cáo, giới hạn thử sai
 scripts/                    seed_demo.py (chứng từ mẫu), seed_demo_accounts.py (tài khoản demo có mật khẩu giả), migrate_sql_schema.py (đổi lược đồ SQL cũ)
 deploy/azure-deploy.ps1     Script triển khai Azure (xem docs/DEPLOY.md)
@@ -102,7 +105,7 @@ python main.py
 1. Quản trị viên vào `/register`, đăng ký bằng email trong `ADMIN_EMAILS` **kèm đúng mã** `ADMIN_BOOTSTRAP_CODE` ở ô "Mã khởi tạo quản trị". Sai hoặc thiếu mã thì không tạo tài khoản; chưa cấu hình mã thì không ai tạo được quản trị viên.
 2. Nhân viên tự đăng ký tại `/register` (mật khẩu 8–128 ký tự) và chờ duyệt. Hoặc quản trị viên thêm trực tiếp ở trang **Người dùng** kèm mật khẩu tạm.
 3. Quản trị viên vào **Người dùng**, chọn vai trò và bộ phận rồi bấm **Duyệt**. Ở đây cũng khóa, mở khóa và đặt lại mật khẩu.
-4. Người dùng đăng nhập tại `/login`, đổi mật khẩu bằng biểu tượng chìa khóa ở góc dưới thanh bên.
+4. Người dùng đăng nhập tại `/login` (hoặc dùng ngay tài khoản demo ở bảng bên dưới), đổi mật khẩu bằng biểu tượng chìa khóa ở góc dưới thanh bên.
 
 Mật khẩu chỉ lưu dạng băm (Werkzeug `scrypt`).
 
