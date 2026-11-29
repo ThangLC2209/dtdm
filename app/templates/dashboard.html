@@ -10,6 +10,13 @@
   <a class="btn btn-primary" href="{{ url_for('main.new_document') }}">Nộp chứng từ</a>
 </div>
 
+{% if pending_users %}
+<div class="flash flash-warn" role="status">
+  Có {{ pending_users }} nhân viên mới đăng ký đang chờ duyệt.
+  <a href="{{ url_for('main.users') }}">Xem và duyệt</a>
+</div>
+{% endif %}
+
 <section class="stats">
   <a class="stat" href="{{ url_for('main.list_documents') }}">
     <span>Tất cả</span><strong>{{ total }}</strong><small>{{ total_amount|money }}</small>

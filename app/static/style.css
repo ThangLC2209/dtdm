@@ -140,6 +140,8 @@ small { font-size: 12.5px; }
 .flash { padding: 11px 16px; border-radius: 8px; margin-bottom: 16px; font-weight: 600; }
 .flash-success { background: var(--green-tint); color: var(--green); }
 .flash-error { background: var(--red-tint); color: var(--red); }
+.flash-warn { background: var(--amber-tint); color: var(--amber); }
+.flash-warn a { margin-left: 8px; color: inherit; text-decoration: underline; }
 .empty { color: var(--muted); margin: 4px 0; }
 
 /* ---------- số liệu tổng quan ---------- */

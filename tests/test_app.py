@@ -1104,4 +1104,6 @@ def test_registration_notifies_admins_by_email_and_nav_badge(pw_app):
     assert register(Browser(pw_app), "hai@congty.vn").status_code == 302  # lỗi email không chặn đăng ký
     admin = Browser(pw_app)
     admin.post("/login", {"email": BOSS, "password": "matkhau-123"})
-    assert 'aria-label="2 tài khoản chờ duyệt"' in admin.client.get("/").get_data(as_text=True)
+    home = admin.client.get("/").get_data(as_text=True)
+    assert 'aria-label="2 tài khoản chờ duyệt"' in home
+    assert "Có 2 nhân viên mới đăng ký đang chờ duyệt" in home
