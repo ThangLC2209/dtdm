@@ -21,6 +21,7 @@
       {%- if preview_kind %} data-viewer data-kind="{{ preview_kind }}" data-src="{{ url_for('main.preview', doc_id=doc.id, version=current.version) }}"
       data-pdfjs="{{ url_for('static', filename='vendor/pdfjs/pdf.min.mjs') }}" data-worker="{{ url_for('static', filename='vendor/pdfjs/pdf.worker.min.mjs') }}"
       data-title="{{ current.filename }}"{% endif %}>
+      {% if scan_notice %}<div class="flash flash-error" role="alert">{{ scan_notice }}</div>{% endif %}
       <div class="viewer-bar">
         <div>
           <strong>{{ current.filename }}</strong>

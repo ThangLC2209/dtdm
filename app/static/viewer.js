@@ -76,6 +76,8 @@ function start(root) {
   // ------------------------------------------------------------------ tải dữ liệu
   function messageForStatus(code) {
     if (code === 401 || code === 403) return "Bạn không có quyền xem tệp này.";
+    if (code === 409) return "Tệp đang được quét virus. Hãy thử lại sau ít phút.";
+    if (code === 423) return "Tệp bị chặn vì quét virus phát hiện mã độc hoặc không quét được.";
     if (code === 404) return "Không tìm thấy tệp hoặc phiên bản này.";
     if (code === 502) return "Không đọc được tệp từ kho lưu trữ. Hãy thử lại sau.";
     return `Máy chủ gặp lỗi (mã ${code}). Hãy thử lại sau.`;

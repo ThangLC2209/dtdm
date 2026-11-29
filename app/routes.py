@@ -15,7 +15,7 @@ from flask import (Blueprint, Response, abort, current_app, flash, g, redirect, 
                    request, send_file, session, url_for)
 from werkzeug.utils import secure_filename
 
-from . import auth, preview as previews, reports, worker
+from . import auth, preview as previews, reports, scan, worker
 from . import workflow as wf
 from .config import MIN_BOOTSTRAP_CODE_LENGTH
 from .services import DEMO_PASSWORDS, log, now_iso, to_iso
@@ -775,6 +775,7 @@ def document_detail(doc_id):
                            can_cancel=wf.can_cancel(g.user, doc),
                            current=current, kinds=kinds, preview_kind=kinds[current["version"]],
                            KIND_LABELS=previews.KIND_LABELS,
+                           scan_notice=scan.MESSAGES.get(scan_state(current)),
                            waiting=waiting_days(doc, utcnow()) if doc["status"] in PENDING else None)
 
 
@@ -898,6 +899,9 @@ def download(doc_id, version):
     meta = next((v for v in doc["versions"] if v["version"] == version), None)
     if meta is None:
         abort(404)
+    blocked = scan_gate(doc, meta)
+    if blocked:
+        return blocked
     log("INFO", "Tải tệp chứng từ", doc_id=doc_id, version=version, actor=g.user["email"])
     record_file_access("download", doc, meta)
     try:
@@ -910,6 +914,30 @@ def download(doc_id, version):
     data = svc().storage.read(meta["object_name"])
     return send_file(io.BytesIO(data), mimetype=meta["content_type"], as_attachment=True,
                      download_name=meta["filename"])
+
+
+def scan_state(meta: dict) -> str | None:
+    """Kết quả quét mã độc của một phiên bản; None nếu không kiểm tra được (đã ghi log)."""
+    try:
+        return svc().storage.scan_status(meta["object_name"])
+    except Exception as exc:
+        log("ERROR", "Không đọc được kết quả quét virus", object_name=meta["object_name"], error=str(exc))
+        return None
+
+
+def scan_gate(doc: dict, meta: dict):
+    """Trả về phản hồi chặn nếu tệp chưa được quét sạch, ngược lại None.
+
+    Lỗi khi hỏi kết quả quét cũng chặn: không cho xem tệp chưa kiểm chứng.
+    """
+    state = scan_state(meta)
+    if state == scan.CLEAN:
+        return None
+    if state is None:
+        return Response("Không kiểm tra được kết quả quét virus. Hãy thử lại sau.", 502, mimetype="text/plain")
+    log("WARNING", "Chặn tệp chưa được quét sạch", doc_id=doc["id"], version=meta["version"],
+        state=state, actor=g.user["email"])
+    return Response(scan.MESSAGES[state], scan.HTTP_STATUS[state], mimetype="text/plain")
 
 
 def record_file_access(action: str, doc: dict, meta: dict) -> None:
@@ -960,6 +988,9 @@ def preview(doc_id, version):
     kind = previews.kind_for(meta["content_type"]) if meta else None
     if meta is None or kind is None:
         abort(404)
+    blocked = scan_gate(doc, meta)
+    if blocked:
+        return blocked
     try:
         data = svc().storage.read(meta["object_name"])
     except Exception as exc:

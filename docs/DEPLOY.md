@@ -83,6 +83,7 @@ Script chạy khoảng 15–25 phút. Khi xong, nó in ra địa chỉ ứng d�
 | `-MailSender` | Khi bật email | | Địa chỉ gửi đã xác minh trong ACS, ví dụ `DoNotReply@<guid>.azurecomm.net` |
 | `-AcsEmailConnectionString` | Khi bật email | | Chuỗi kết nối ACS, nhập dạng SecureString; script lưu vào Key Vault |
 | `-PublicBaseUrl` | Không | Suy ra từ environment | Địa chỉ công khai dùng trong liên kết email; chỉ cần khi dùng tên miền riêng |
+| `-MalwareScan` | Không | Tắt | Bật Defender for Storage và chặn xem/tải tệp chưa quét sạch (xem mục "Quét virus tệp tải lên") |
 
 ## Bước 5: Cấp quyền SQL cho managed identity
 
@@ -141,6 +142,22 @@ Sau khi có tài khoản, nộp thử một chứng từ PDF, một ảnh, một
 - Trang **Nhật ký** (quản trị viên) có dòng "Xem trước" cho mỗi lượt xem.
 - Container lưu trữ vẫn ở chế độ private: trình duyệt luôn nhận tệp qua ứng dụng (đã kiểm tra quyền xem), không có liên kết công khai tới Blob. Xem trước không cần cấp thêm quyền hay tài nguyên Azure nào; image chứa sẵn pdf.js nên không gọi CDN hay dịch vụ ngoài.
 - Nếu DOCX/XLSX báo "Không xem trước được", tải tệp xuống để kiểm tra; ứng dụng từ chối tệp có macro, cấu trúc quá lớn hoặc hỏng. Lần khởi động đầu sau khi nâng cấp, ứng dụng tự mở rộng ràng buộc CHECK của `audit_log.action` để nhận các hành động mới `preview` và `download`.
+
+## Quét virus tệp tải lên (tùy chọn)
+
+Thêm `-MalwareScan` khi chạy script để bật **Microsoft Defender for Storage** (quét mã độc khi tải lên) trên Storage Account và đặt `MALWARE_SCAN=1` cho ứng dụng. Script đặt hạn mức quét 50 GB mỗi tháng và cấp thêm vai trò **Storage Blob Data Owner** cho managed identity, vì đọc kết quả quét (index tag của blob) cần quyền `blobs/tags/read` mà Blob Data Contributor không có.
+
+Cách hoạt động:
+
+- Defender quét blob sau khi tải lên rồi gắn tag `Malware Scanning scan result`. Ứng dụng chỉ cho xem trước hoặc tải tệp khi tag là `No threats found`.
+- Tệp **chưa có tag** (đang quét, thường vài giây đến vài phút): người dùng thấy "Tệp đang được quét virus, hãy thử lại sau ít phút".
+- Tag `Malicious`, `Not scanned` hoặc `Error` (phát hiện mã độc, định dạng không quét được, vượt hạn mức): tệp bị chặn hoàn toàn, kể cả với quản trị viên. Người nộp cần nộp lại tệp khác.
+- Không hỏi được kết quả quét (lỗi mạng, thiếu quyền): cũng chặn và báo lỗi, không cho xem tệp chưa kiểm chứng.
+- Chứng từ vẫn nộp và duyệt được trong lúc tệp chờ quét; người duyệt chỉ không mở được tệp cho tới khi quét xong.
+
+Kiểm tra sau khi bật: tải lên tệp thử [EICAR](https://www.eicar.org/download-anti-malware-testfile/) đổi đuôi cho đúng loại được nhận (ví dụ PDF thật có chứa chuỗi EICAR), chờ vài phút rồi mở chứng từ. Tệp phải bị chặn, và trong Azure Portal blob phải có tag `Malware Scanning scan result = Malicious`.
+
+Lưu ý: Defender for Storage tính phí theo dung lượng quét. Index tag không chống giả mạo với người có quyền ghi tag, nên đây là lớp chặn ở ứng dụng; tài khoản nào được cấp Blob Data Owner trên Storage Account có thể sửa tag.
 
 ## Gửi email (tùy chọn)
 

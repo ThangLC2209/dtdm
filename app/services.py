@@ -63,7 +63,8 @@ def build_services(config: dict) -> Services:
     if backend == "azure":
         from .backends.azure import AzureBlobStorage, AzureSQLRepo, AzureServiceBusPublisher
         repo = AzureSQLRepo(config["AZURE_SQL_URL"])
-        storage = AzureBlobStorage(config["AZURE_STORAGE_ACCOUNT_URL"], config["AZURE_STORAGE_CONTAINER"])
+        storage = AzureBlobStorage(config["AZURE_STORAGE_ACCOUNT_URL"], config["AZURE_STORAGE_CONTAINER"],
+                                    config["MALWARE_SCAN"])
         publisher = AzureServiceBusPublisher(config["AZURE_SERVICEBUS_CONNECTION_STRING"],
                                              config["AZURE_SERVICEBUS_NAMESPACE"],
                                              config["AZURE_SERVICEBUS_QUEUE"])

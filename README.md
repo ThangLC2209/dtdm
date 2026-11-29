@@ -19,6 +19,7 @@
   - **XLSX:** mọi trang tính hiển thị dưới dạng tab (chuyển sheet không cần script), cuộn ngang và dọc, tối đa 500 dòng × 50 cột mỗi sheet và 20 sheet; giá trị lưu sẵn trong tệp, không tính lại công thức.
   - Có toàn màn hình, trạng thái đang tải, thông báo lỗi kèm nút "Thử lại" và "Tải xuống"; dùng được trên máy tính, máy tính bảng và điện thoại. Định dạng không hỗ trợ chỉ có nút tải xuống.
   - Mỗi lượt xem trước được ghi vào nhật ký kiểm toán (hành động "Xem trước"; cùng người, cùng phiên bản trong 10 phút chỉ ghi một dòng) và không lẫn vào lịch sử xử lý của chứng từ.
+  - **Quét virus (tùy chọn, Azure):** chạy script với `-MalwareScan` để bật Microsoft Defender for Storage. Ứng dụng chỉ cho xem trước hoặc tải tệp khi Defender báo "No threats found"; tệp đang quét, có mã độc, không quét được hoặc không hỏi được kết quả đều bị chặn. Chi tiết và chi phí ở `docs/DEPLOY.md`.
 
 **Tra cứu và báo cáo**
 - Danh sách: tìm theo số, tiêu đề, người nộp; lọc theo trạng thái, loại, khoảng ngày, khoảng số tiền; sắp xếp; phân trang; **xuất Excel** đúng danh sách đang lọc.
@@ -63,6 +64,7 @@ app/
   throttle.py               Giới hạn số lần thử sai theo cửa sổ trượt
   mailer.py                 Gửi email: none | console (local) | acs (Azure Communication Services)
   preview.py                Kiểm tra gói DOCX/XLSX và chuyển sang HTML an toàn để xem trước (hàm thuần)
+  scan.py                   Đổi kết quả quét mã độc của Defender for Storage thành quyết định cho xem hoặc chặn tệp (hàm thuần)
   xlsx.py                   Sinh tệp Excel không cần thư viện ngoài
   backends/
     local.py                JSON + thư mục tệp (phát triển, test)
@@ -258,7 +260,6 @@ Theo thứ tự đề xuất:
 | Hộp xác nhận trước khi hủy chứng từ | CSP chặn mã chạy trong trang, nên cần thêm một tệp JavaScript riêng trong `app/static/` |
 | Admin hủy chứng từ bị bỏ quên | Hiện chỉ người nộp hủy được; cho admin hủy là thay đổi quy tắc nghiệp vụ cần chốt trước |
 | Tùy chọn tắt email thông báo | Người dùng chưa tự tắt được; cần thêm cột cấu hình theo người dùng |
-| Quét virus tệp tải lên | Ví dụ Microsoft Defender for Storage. Hiện chỉ kiểm tra đuôi và chữ ký đầu tệp |
 | Lọc, phân trang, tổng hợp bằng SQL | Cần khi dữ liệu lớn |
 | Bộ đếm chống dò mật khẩu dùng chung | Lưu trong database hoặc Redis để chính xác khi chạy nhiều bản |
 | Gắn tài khoản Entra theo `oid` | Cần thêm cột và migration |

@@ -173,6 +173,9 @@ class LocalStorage:
         with open(self._full(name), "rb") as f:
             return f.read()
 
+    def scan_status(self, name: str) -> str:
+        return "clean"  # local không có dịch vụ quét; kết quả thật chỉ có ở Azure (app/scan.py)
+
     def signed_url(self, name: str, filename: str, minutes: int = 5) -> str | None:
         return None
 

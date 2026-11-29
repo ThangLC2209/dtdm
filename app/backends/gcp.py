@@ -147,6 +147,9 @@ class GcsStorage:
         self._client = storage.Client()
         self._bucket = self._client.bucket(bucket_name)
 
+    def scan_status(self, name: str) -> str:
+        return "clean"  # backend cũ không quét mã độc
+
     def save(self, name: str, data: bytes, content_type: str) -> None:
         self._bucket.blob(name).upload_from_string(data, content_type=content_type)
 

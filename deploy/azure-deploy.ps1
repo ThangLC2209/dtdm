@@ -26,6 +26,9 @@ param(
   [SecureString]$AcsEmailConnectionString,
   # Địa chỉ công khai dùng trong liên kết email; bỏ trống thì suy ra từ Container Apps Environment
   [string]$PublicBaseUrl = "",
+  # Bật Microsoft Defender for Storage (quét mã độc khi tải lên) và chặn xem/tải tệp chưa quét sạch.
+  # Có phí theo dung lượng quét (xem docs/DEPLOY.md, mục "Quét virus tệp tải lên").
+  [switch]$MalwareScan,
   [string]$ImageTag = (Get-Date -Format "yyyyMMddHHmmss")
 )
 $ErrorActionPreference = "Stop"
@@ -132,6 +135,19 @@ Grant-Role "Storage Blob Data Contributor" $StorageId $Me.id "User"
 Start-Sleep -Seconds 30
 Invoke-Az storage container create --name documents --account-name $Names.Storage --auth-mode login `
   --public-access off -o none
+
+if ($MalwareScan) {
+  Step "Bật Defender for Storage (quét mã độc khi tải lên, tối đa 50 GB mỗi tháng)"
+  # Vượt hạn mức thì tệp mới không được quét và bị ứng dụng chặn; tăng capGBPerMonth nếu cần
+  $DefenderBody = Join-Path ([System.IO.Path]::GetTempPath()) "defender-storage.json"
+  '{"properties":{"isEnabled":true,"malwareScanning":{"onUpload":{"isEnabled":true,"capGBPerMonth":50}},"sensitiveDataDiscovery":{"isEnabled":false},"overrideSubscriptionLevelSettings":true}}' |
+    Set-Content -Path $DefenderBody -Encoding ascii
+  Invoke-Az rest --method put --body "@$DefenderBody" -o none `
+    --url "https://management.azure.com$StorageId/providers/Microsoft.Security/defenderForStorageSettings/current?api-version=2022-12-01-preview"
+  Remove-Item $DefenderBody -ErrorAction SilentlyContinue
+  # Đọc index tag chứa kết quả quét cần quyền blobs/tags/read (Blob Data Contributor không có)
+  Grant-Role "Storage Blob Data Owner" $StorageId $Identity.principalId
+}
 
 # ------------------------------------------------------------------ service bus
 Step "Service Bus namespace và queue"
@@ -247,6 +263,7 @@ $EnvVars = @(
   "AZURE_SERVICEBUS_NAMESPACE=$($Names.ServiceBus)",
   "AZURE_SERVICEBUS_QUEUE=$($Names.Queue)"
 )
+if ($MalwareScan) { $EnvVars += "MALWARE_SCAN=1" }
 if ($AuthMode -eq "password") {
   $EnvVars += "ADMIN_BOOTSTRAP_CODE=secretref:admin-bootstrap-code"
 }

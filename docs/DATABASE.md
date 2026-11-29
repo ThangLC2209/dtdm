@@ -114,6 +114,8 @@ erDiagram
 - **`password_resets`** lưu liên kết đặt lại mật khẩu dưới dạng băm SHA-256: lộ bảng này cũng không dùng được liên kết. Mỗi tài khoản chỉ có một dòng còn hiệu lực (yêu cầu mới xóa dòng cũ). Dùng token là một câu `UPDATE ... WHERE used_at IS NULL AND expires_at > now` nên hai yêu cầu cùng lúc chỉ một yêu cầu thành công. Bảng được `create_all` tự tạo khi khởi động, database đã triển khai không cần sửa tay.
 - **`counters`** sinh số chứng từ tăng dần theo năm, khóa dòng trong transaction để hai người nộp cùng lúc không trùng số.
 
+Kết quả quét mã độc không nằm trong database: Defender for Storage ghi vào index tag của blob, ứng dụng đọc trực tiếp từ Blob mỗi lần xem hoặc tải (xem `docs/DEPLOY.md`).
+
 ## Chuyển từ lược đồ cũ
 
 Phiên bản trước lưu mỗi bản ghi thành một chuỗi JSON trong cột `payload`. Khi khởi động, ứng dụng phát hiện lược đồ cũ và **từ chối chạy** kèm hướng dẫn, để không ghi lẫn hai kiểu dữ liệu.

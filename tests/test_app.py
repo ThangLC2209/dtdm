@@ -408,6 +408,42 @@ def test_download_is_audited_and_hidden_from_history(app, repo, monkeypatch):
     assert cuong.get(f"/documents/{doc_id}/file/1").status_code in (200, 302)  # lỗi ghi không chặn tải
 
 
+@pytest.mark.parametrize("state, preview_code, message", [
+    ("pending", 409, "đang được quét virus"),
+    ("blocked", 423, "phát hiện mã độc"),
+    ("unverified", 423, "không quét được"),
+])
+def test_unscanned_file_is_blocked_everywhere(app, repo, monkeypatch, state, preview_code, message):
+    doc_id = doc_id_of(Browser(app, AN).submit())
+    storage = app.extensions["svc"].storage
+    monkeypatch.setattr(storage, "scan_status", lambda name: state)
+    for who in (AN, CUONG, ADMIN):                       # kể cả quản trị viên cũng không mở được
+        browser = Browser(app, who)
+        for path in (f"/documents/{doc_id}/file/1/preview", f"/documents/{doc_id}/file/1"):
+            response = browser.get(path)
+            assert response.status_code == preview_code and message in response.get_data(as_text=True)
+    page = Browser(app, CUONG).get(f"/documents/{doc_id}").get_data(as_text=True)
+    assert message in page and "flash-error" in page
+    # Tệp bị chặn không để lại dòng "xem trước" hay "tải xuống" trong nhật ký
+    assert not [h for h in repo.list_audit(doc_id) if h["action"] in wf.ACCESS_ACTIONS]
+    monkeypatch.setattr(storage, "scan_status", lambda name: "clean")
+    assert Browser(app, CUONG).get(f"/documents/{doc_id}/file/1/preview").data == PDF  # quét xong là mở được
+    assert "đang được quét" not in Browser(app, CUONG).get(f"/documents/{doc_id}").get_data(as_text=True)
+
+
+def test_file_is_blocked_when_scan_result_cannot_be_read(app, monkeypatch):
+    doc_id = doc_id_of(Browser(app, AN).submit())
+
+    def broken(name):
+        raise RuntimeError("không đọc được tag")
+    monkeypatch.setattr(app.extensions["svc"].storage, "scan_status", broken)
+    cuong = Browser(app, CUONG)
+    for path in (f"/documents/{doc_id}/file/1/preview", f"/documents/{doc_id}/file/1"):
+        response = cuong.get(path)
+        assert response.status_code == 502 and "Không kiểm tra được kết quả quét" in response.get_data(as_text=True)
+    assert cuong.get(f"/documents/{doc_id}").status_code == 200   # trang chi tiết vẫn mở được
+
+
 def test_audit_page_filters_by_action(app):
     admin = Browser(app, ADMIN)
     doc_id = doc_id_of(Browser(app, AN).submit())

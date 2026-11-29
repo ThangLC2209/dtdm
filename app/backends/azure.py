@@ -14,6 +14,7 @@ from sqlalchemy import (BigInteger, Boolean, CheckConstraint, Column, DateTime, 
                         select, text, update)
 from sqlalchemy.dialects import mssql, mysql
 
+from .. import scan
 from .. import workflow as wf
 
 VN_TZ = timezone(timedelta(hours=7))
@@ -666,10 +667,11 @@ def migrate_legacy_schema(url: str) -> dict[str, int]:
 
 # ---------------------------------------------------------------------------- Blob, Service Bus
 class AzureBlobStorage:
-    def __init__(self, account_url: str, container_name: str):
+    def __init__(self, account_url: str, container_name: str, malware_scan: bool = False):
         from azure.storage.blob import BlobServiceClient
         if not account_url:
             raise ValueError("Cần cấu hình AZURE_STORAGE_ACCOUNT_URL.")
+        self._malware_scan = malware_scan
         self._service = BlobServiceClient(account_url=account_url, credential=_credential())
         self._container = self._service.get_container_client(container_name)
         try:
@@ -684,6 +686,15 @@ class AzureBlobStorage:
 
     def read(self, name: str) -> bytes:
         return self._container.download_blob(name).readall()
+
+    def scan_status(self, name: str) -> str:
+        """Kết quả quét của Defender for Storage (xem app/scan.py); luôn CLEAN khi chưa bật quét.
+
+        Đọc index tag cần quyền `blobs/tags/read` (vai trò Storage Blob Data Owner).
+        """
+        if not self._malware_scan:
+            return scan.CLEAN
+        return scan.verdict(self._container.get_blob_client(name).get_blob_tags())
 
     def signed_url(self, name: str, filename: str, minutes: int = 5) -> str | None:
         # Nếu thiếu quyền tạo delegation key, routes sẽ gửi tệp qua ứng dụng.

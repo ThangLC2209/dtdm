@@ -7,6 +7,9 @@ MIN_BOOTSTRAP_CODE_LENGTH = 16
 
 def validate_config(config: dict) -> None:
     """Chặn khởi động với cấu hình không an toàn khi chạy trên cloud."""
+    if config.get("MALWARE_SCAN") and config["BACKEND"] != "azure":
+        # Tránh cảm giác an toàn giả: chỉ backend Azure đọc được kết quả quét của Defender
+        raise RuntimeError("Cấu hình không hợp lệ: MALWARE_SCAN=1 chỉ dùng được với BACKEND=azure.")
     if config["BACKEND"] == "local":
         return
     errors = []
@@ -57,6 +60,8 @@ def load_config() -> dict:
         "AZURE_SQL_URL": env("AZURE_SQL_URL"),
         "AZURE_STORAGE_ACCOUNT_URL": env("AZURE_STORAGE_ACCOUNT_URL"),
         "AZURE_STORAGE_CONTAINER": env("AZURE_STORAGE_CONTAINER", "documents"),
+        # Chặn xem/tải tệp chưa được Defender for Storage quét sạch (cần bật Defender, xem docs/DEPLOY.md)
+        "MALWARE_SCAN": env("MALWARE_SCAN", "0") == "1",
         "AZURE_SERVICEBUS_CONNECTION_STRING": env("AZURE_SERVICEBUS_CONNECTION_STRING"),
         "AZURE_SERVICEBUS_NAMESPACE": env("AZURE_SERVICEBUS_NAMESPACE"),
         "AZURE_SERVICEBUS_QUEUE": env("AZURE_SERVICEBUS_QUEUE", "chungtu-events"),
