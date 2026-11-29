@@ -27,6 +27,10 @@ class FirestoreRepo:
         snap = self.db.collection("users").document(email).get()
         return snap.to_dict() if snap.exists else None
 
+    def get_user_by_oid(self, oid: str) -> dict | None:
+        snaps = list(self.db.collection("users").where(filter=FieldFilter("oid", "==", oid)).limit(1).stream())
+        return snaps[0].to_dict() if snaps else None
+
     def list_users(self) -> list[dict]:
         users = [s.to_dict() for s in self.db.collection("users").stream()]
         return sorted(users, key=lambda u: u["email"])

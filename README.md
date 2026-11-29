@@ -30,7 +30,7 @@
 - **Thông báo qua email** tới đúng người cần xử lý (cùng nội dung với thông báo trong ứng dụng, kèm liên kết mở chứng từ). Bật khi cấu hình dịch vụ gửi email; mỗi sự kiện chỉ gửi một email dù bị giao lại.
 
 **Người dùng và bảo mật**
-- Ba chế độ đăng nhập: `demo` (chỉ chạy local), `password` (email và mật khẩu, mặc định khi triển khai), `entra` (Microsoft Entra ID).
+- Ba chế độ đăng nhập: `demo` (chỉ chạy local), `password` (email và mật khẩu, mặc định khi triển khai), `entra` (Microsoft Entra ID). Ở chế độ `entra`, hồ sơ người dùng được gắn với **Object ID (`oid`)** của tài khoản Microsoft chứ không chỉ email: đổi UPN vẫn giữ quyền và chứng từ, người khác dùng lại UPN cũ bị từ chối; quản trị viên có nút "Gỡ liên kết" ở trang Người dùng khi nhân viên bị tạo lại tài khoản Microsoft.
 - Trang đăng nhập, đăng ký, quên và đặt lại mật khẩu dùng chung bố cục doanh nghiệp (cột giới thiệu bên trái, thẻ biểu mẫu bên phải; trên điện thoại chỉ còn thẻ biểu mẫu). Ô mật khẩu có nút **Hiện/Ẩn**.
 - Ở chế độ `password`: nhân viên tự đăng ký (không tự chọn bộ phận) và chờ duyệt; khi có người đăng ký, quản trị viên nhận **email** (nếu bật email) và thấy **số tài khoản chờ duyệt** cạnh mục Người dùng, rồi duyệt và **phân bộ phận, vai trò**; quản trị viên khóa, khóa, mở khóa; **quản trị viên đặt mật khẩu tạm** khi thêm người dùng và **đặt lại mật khẩu** khi người dùng quên; người dùng **tự đổi mật khẩu**; khi đã bật email, người dùng **tự quên mật khẩu** qua liên kết gửi về email (hiệu lực `RESET_TOKEN_MINUTES` phút, dùng một lần, mỗi email tối đa 3 yêu cầu mỗi giờ).
 - Quản trị viên đầu tiên chỉ tạo được khi có **mã khởi tạo** (`ADMIN_BOOTSTRAP_CODE`, trên Azure nằm trong Key Vault).
@@ -262,7 +262,6 @@ Theo thứ tự đề xuất:
 | Tùy chọn tắt email thông báo | Người dùng chưa tự tắt được; cần thêm cột cấu hình theo người dùng |
 | Lọc, phân trang, tổng hợp bằng SQL | Cần khi dữ liệu lớn |
 | Bộ đếm chống dò mật khẩu dùng chung | Lưu trong database hoặc Redis để chính xác khi chạy nhiều bản |
-| Gắn tài khoản Entra theo `oid` | Cần thêm cột và migration |
 | Di trú dữ liệu từ Google Cloud | Chỉ cần nếu có dữ liệu thật trên GCP; xem mục dưới |
 
 ## Chuyển dữ liệu khỏi Google Cloud

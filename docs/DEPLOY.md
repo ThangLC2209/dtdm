@@ -191,6 +191,14 @@ Kiểm tra: nộp một chứng từ bằng tài khoản nhân viên và xem tr�
 
 3. Thêm Redirect URI mà script in ra (`https://<địa-chỉ>/auth/callback`) vào App registration, kiểu **Web**.
 
+**Liên kết theo `oid`.** Ứng dụng nhận diện người dùng bằng claim `oid` (Object ID bất biến của tài khoản trong tenant), không chỉ bằng email (UPN) vì UPN có thể đổi tên hoặc được cấp lại cho người khác:
+
+- Lần đăng nhập Entra đầu tiên, hồ sơ cùng email chưa có `oid` (tạo trước hoặc từ bản cũ) được gắn với `oid` của người đăng nhập. Hồ sơ chưa có thì tạo mới (chỉ email trong `-AdminEmails` là quản trị viên).
+- Đã gắn `oid`: đổi UPN vẫn vào đúng hồ sơ (hồ sơ giữ email cũ làm khóa nên chứng từ cũ không mất). Người khác dùng lại UPN cũ bị từ chối và ghi log `WARNING`.
+- Nhân viên bị xóa rồi tạo lại tài khoản Microsoft (cùng email, `oid` mới) sẽ bị từ chối cho tới khi quản trị viên bấm **Gỡ liên kết** ở trang **Người dùng**; lần đăng nhập sau gắn lại theo email.
+- Khi khởi động, ứng dụng tự thêm cột `users.oid` và chỉ mục duy nhất `ux_users_oid` vào database cũ, không cần migration thủ công. Phiên đăng nhập Entra đang mở trước lần nâng cấp này thiếu `oid` nên người dùng phải đăng nhập lại một lần.
+- Gắn lần đầu theo UPN chỉ an toàn nếu tenant bảo đảm người đang giữ UPN đó là đúng người; nếu nghi ngờ hồ sơ nào, kiểm tra cột **Tài khoản Microsoft** ở trang Người dùng.
+
 ## Cập nhật phiên bản mới
 
 Khi code thay đổi, chạy lại lệnh ở Bước 4. Script giữ nguyên dữ liệu và tài nguyên, chỉ build image mới và cập nhật Container Apps.

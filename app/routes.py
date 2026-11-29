@@ -595,11 +595,11 @@ def entra_callback():
     issuer_tid = claims.get("tid")
     if issuer_tid != config["AZURE_TENANT_ID"]:
         abort(401)
-    email = auth.entra_email(claims)
-    if not email:
+    email, oid = auth.entra_email(claims), auth.entra_oid(claims)
+    if not email or not oid:
         abort(401)
     session.clear()
-    session["entra_user"] = {"email": email, "name": claims.get("name"),
+    session["entra_user"] = {"oid": oid, "email": email, "name": claims.get("name"),
                              "preferred_username": email}
     return redirect(url_for("main.dashboard"))
 
@@ -1197,6 +1197,15 @@ def users():
         existing = repo.get_user(email)
         if action in ("approve", "reject", "lock", "unlock") and not password_mode:
             abort(400)
+        if action == "unlink":
+            # Dùng khi nhân viên bị tạo lại tài khoản Microsoft (oid mới) hoặc đổi người giữ email;
+            # lần đăng nhập kế tiếp sẽ gắn lại theo UPN. Chỉ có ý nghĩa ở chế độ Entra.
+            if current_app.config["AUTH_MODE"] != "entra" or existing is None:
+                abort(400)
+            repo.upsert_user({**existing, "oid": None})
+            log("NOTICE", "Gỡ liên kết tài khoản Microsoft", target=email, actor=g.user["email"])
+            flash(f"Đã gỡ liên kết tài khoản Microsoft của {email}. Lần đăng nhập sau sẽ gắn lại theo email.", "success")
+            return redirect(url_for("main.users"))
         if action in ("reject", "lock"):
             if existing is None or email == g.user["email"]:
                 flash("Không thể khóa tài khoản này.", "error")
@@ -1249,7 +1258,8 @@ def users():
     pending = [u for u in all_users if u.get("status") == auth.PENDING]
     others = [u for u in all_users if u.get("status") != auth.PENDING]
     return render_template("users.html", users=others, pending=pending,
-                           password_mode=password_mode, ACCOUNT_STATUS=auth.STATUS_LABELS)
+                           password_mode=password_mode, entra_mode=current_app.config["AUTH_MODE"] == "entra",
+                           ACCOUNT_STATUS=auth.STATUS_LABELS)
 
 
 # --------------------------------------------------------------------------- hạ tầng

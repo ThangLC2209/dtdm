@@ -46,6 +46,7 @@ Triển khai: `deploy/azure-deploy.ps1` (PowerShell, cần `az login`), hướng
 
 **Xác thực và bảo mật** (`auth.py`, `routes.py`, `config.py`):
 - `AUTH_MODE` là `demo` (chỉ local; đăng nhập bằng email và mật khẩu giả trong `DEMO_PASSWORDS` ở `services.py`, test dùng `Browser(app, email)` đã tự gửi mật khẩu đó), `password` hoặc `entra`. `config.validate_config` chặn khởi động khi chạy cloud với cấu hình không an toàn.
+- Chế độ `entra` định danh bằng `oid` (`auth.resolve_entra_user`): tìm hồ sơ theo `oid` trước (`repo.get_user_by_oid`), chỉ gắn hồ sơ cùng UPN khi hồ sơ đó chưa có `oid`, từ chối khi UPN đã gắn `oid` khác, thiếu `oid` hợp lệ thì không đăng nhập. Admin gỡ liên kết bằng action `unlink` ở `/admin/users`.
 - `before_request` gắn `g.user` và kiểm tra CSRF cho mọi POST (`session["csrf"]` so với trường form `csrf_token`), trừ `PUBLIC_ENDPOINTS`.
 - Đăng ký email quản trị cần `ADMIN_BOOTSTRAP_CODE`. Giới hạn thử sai (`throttle.py`, lưu trong `app.extensions["throttles"]`) nằm trong bộ nhớ từng tiến trình.
 - Quên mật khẩu (`/forgot-password`, `/reset-password/<token>`) chỉ bật ở chế độ `password` khi có mailer. Token lưu dạng băm SHA-256 qua `repo.create_password_reset`/`consume_password_reset` (dùng một lần). Liên kết trong email dựng từ `PUBLIC_BASE_URL`, không từ header `Host`; trên cloud cấu hình thiếu giá trị này bị chặn khởi động.
