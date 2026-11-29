@@ -9,16 +9,9 @@
     <label>Họ tên
       <input type="text" name="name" value="{{ form.name }}" maxlength="80" autocomplete="name" placeholder="Nguyễn Văn A" required autofocus>
     </label>
-    <div class="auth-row">
-      <label>Email công việc
-        <input type="email" name="email" value="{{ form.email }}" maxlength="320" autocomplete="email" placeholder="ten@congty.vn" required>
-      </label>
-      <label>Bộ phận
-        <select name="department">
-          {% for d in DEPARTMENTS %}<option {% if d == form.department %}selected{% endif %}>{{ d }}</option>{% endfor %}
-        </select>
-      </label>
-    </div>
+    <label>Email công việc
+      <input type="email" name="email" value="{{ form.email }}" maxlength="320" autocomplete="email" placeholder="ten@congty.vn" required>
+    </label>
     <label><span class="label-row">Mật khẩu <small class="muted">Tối thiểu {{ min_length }} ký tự</small></span>
       <input type="password" name="password" minlength="{{ min_length }}" autocomplete="new-password" required data-reveal>
     </label>

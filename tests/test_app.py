@@ -1082,3 +1082,11 @@ def test_demo_mode_forgot_password_resets_demo_user(app):
     path = re.search(r"http\S*(/reset-password/\S+)", sent[0]).group(1)
     browser.post(path, data={"password": "MoiMoi1234", "confirm": "MoiMoi1234"})
     assert browser.post("/login", data={"email": "an.nguyen@example.com", "password": "MoiMoi1234"}).status_code == 302
+
+
+def test_register_ignores_posted_department_and_admin_assigns_it(pw_app):
+    browser = Browser(pw_app)
+    assert register(browser, "moi@congty.vn").status_code == 302
+    assert 'name="department"' not in browser.client.get("/register").get_data(as_text=True)
+    user = pw_app.extensions["svc"].repo.get_user("moi@congty.vn")
+    assert user["department"] == wf.DEPARTMENTS[0] and user["department"] != "Kỹ thuật"

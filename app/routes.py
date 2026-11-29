@@ -361,6 +361,7 @@ def register():
         abort(404)
     if g.user is not None:
         return redirect(url_for("main.dashboard"))
+    # Bộ phận do quản trị viên phân khi duyệt; người đăng ký không tự chọn được
     form = {"email": "", "name": "", "department": wf.DEPARTMENTS[0]}
     if request.method == "POST":
         limits = current_app.extensions["throttles"]
@@ -375,7 +376,7 @@ def register():
         form = {
             "email": request.form.get("email", "").strip().lower(),
             "name": request.form.get("name", "").strip()[:80],
-            "department": request.form.get("department", ""),
+            "department": wf.DEPARTMENTS[0],
         }
         password = request.form.get("password", "")
         confirm = request.form.get("confirm", "")
@@ -384,8 +385,6 @@ def register():
         error = None
         if "@" not in form["email"] or len(form["email"]) > 320 or not form["name"]:
             error = "Hãy nhập họ tên và email hợp lệ."
-        elif form["department"] not in wf.DEPARTMENTS:
-            error = "Bộ phận không hợp lệ."
         elif len(password) < auth.MIN_PASSWORD_LENGTH:
             error = f"Mật khẩu cần tối thiểu {auth.MIN_PASSWORD_LENGTH} ký tự."
         elif len(password) > auth.MAX_PASSWORD_LENGTH:
