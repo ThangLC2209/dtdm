@@ -35,6 +35,10 @@ class LocalRepo:
         with self._lock:
             return copy.deepcopy(self._db["users"].get(email))
 
+    def get_user_by_oid(self, oid: str) -> dict | None:
+        with self._lock:
+            return next((copy.deepcopy(u) for u in self._db["users"].values() if u.get("oid") == oid), None)
+
     def list_users(self) -> list[dict]:
         with self._lock:
             return sorted(copy.deepcopy(list(self._db["users"].values())),

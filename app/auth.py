@@ -1,6 +1,7 @@
 """Xác thực người dùng bằng chế độ demo local hoặc Microsoft Entra ID."""
 from __future__ import annotations
 
+import uuid
 from functools import wraps
 
 from flask import abort, current_app, g, redirect, session, url_for
@@ -37,6 +38,48 @@ def entra_email(claims: dict) -> str:
     return value if "@" in value else ""
 
 
+def entra_oid(claims: dict) -> str:
+    """Object ID (`oid`) của tài khoản trong tenant: định danh bất biến, khác với UPN có thể đổi hoặc cấp lại.
+
+    Trả về chuỗi rỗng nếu thiếu hoặc không phải GUID, để đăng nhập bị từ chối thay vì lùi về UPN.
+    """
+    try:
+        return str(uuid.UUID((claims.get("oid") or "").strip()))
+    except ValueError:
+        return ""
+
+
+def resolve_entra_user(app, repo, claims: dict) -> dict | None:
+    """Tìm hồ sơ theo `oid`; chỉ khi chưa có ai mang oid này mới dùng UPN để nhận hồ sơ chưa gắn.
+
+    1. Có hồ sơ mang oid này: đúng người, kể cả khi UPN đã đổi (hồ sơ giữ email cũ làm khóa).
+    2. Chưa có, nhưng có hồ sơ cùng UPN: chưa gắn oid (tạo trước hoặc từ bản cũ) thì gắn ở lần đăng nhập
+       đầu; đã gắn oid khác thì đây là người khác dùng lại UPN, từ chối để không thừa hưởng quyền.
+    3. Không có gì: tạo hồ sơ nhân viên mới (chỉ email trong ADMIN_EMAILS là quản trị).
+    """
+    oid, email = entra_oid(claims), entra_email(claims)
+    if not oid or not email:
+        return None
+    user = repo.get_user_by_oid(oid)
+    if user is not None:
+        return user
+    user = repo.get_user(email)
+    if user is None:
+        role = "admin" if email in app.config["ADMIN_EMAILS"] else "employee"
+        user = {"email": email, "name": claims.get("name") or email.split("@")[0], "oid": oid,
+                "role": role, "department": "Hành chính - Nhân sự"}
+        repo.upsert_user(user)
+        log("INFO", "Đã tạo hồ sơ người dùng Microsoft mới", email=email, role=role)
+        return user
+    if user.get("oid"):
+        log("WARNING", "Từ chối đăng nhập: UPN đã gắn với tài khoản Microsoft khác", email=email, oid=oid)
+        return None
+    user = {**user, "oid": oid}
+    repo.upsert_user(user)
+    log("NOTICE", "Đã gắn tài khoản Microsoft với hồ sơ", email=email, oid=oid)
+    return user
+
+
 def verify_password(user: dict | None, password: str) -> bool:
     if len(password) > MAX_PASSWORD_LENGTH:
         return False
@@ -56,18 +99,7 @@ def resolve_user(app, repo) -> dict | None:
         claims = session.get("entra_user")
         if not claims:
             return None
-        email = entra_email(claims)
-        if not email:
-            return None
-        user = repo.get_user(email)
-        if user is None:
-            # Hồ sơ mới luôn mặc định quyền nhân viên; chỉ email cấu hình mới là quản trị.
-            role = "admin" if email in app.config["ADMIN_EMAILS"] else "employee"
-            user = {"email": email, "name": claims.get("name") or email.split("@")[0],
-                    "role": role, "department": "Hành chính - Nhân sự"}
-            repo.upsert_user(user)
-            log("INFO", "Đã tạo hồ sơ người dùng Microsoft mới", email=email, role=role)
-        return user
+        return resolve_entra_user(app, repo, claims)
     email = session.get("email")
     user = repo.get_user(email) if email else None
     if app.config["AUTH_MODE"] in ("password", "demo") and not is_active(user):

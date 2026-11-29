@@ -49,12 +49,18 @@ users = Table(
     Column("department", Unicode(100), ForeignKey("departments.name"), nullable=False),
     Column("status", String(20)),  # NULL: tài khoản demo/Entra, coi như đang hoạt động
     Column("password_hash", String(512)),
+    # Object ID của tài khoản Microsoft Entra (GUID, bất biến); NULL khi chưa đăng nhập bằng Entra
+    Column("oid", String(36)),
     Column("registered_at", Timestamp),
     Column("approved_by", Unicode(320), ForeignKey("users.email")),
     Column("approved_at", Timestamp),
     CheckConstraint(_in("role", wf.ROLES), name="ck_users_role"),
     CheckConstraint(f"status IS NULL OR {_in('status', USER_STATUSES)}", name="ck_users_status"),
 )
+
+# Mỗi oid chỉ gắn với một hồ sơ. SQL Server coi các NULL là trùng nhau trong chỉ mục duy nhất,
+# nên giới hạn ở dòng có oid (mssql_where); MySQL và SQLite cho phép nhiều NULL.
+ux_users_oid = Index("ux_users_oid", users.c.oid, unique=True, mssql_where=users.c.oid.isnot(None))
 
 documents = Table(
     "documents", metadata,
@@ -274,6 +280,19 @@ def upgrade_notification_doc_id(conn) -> bool:
     return True
 
 
+def upgrade_users_oid(conn) -> bool:
+    """Thêm cột users.oid và chỉ mục duy nhất cho database tạo trước khi có gắn tài khoản Entra theo oid.
+
+    `create_all` không thêm cột hay chỉ mục vào bảng đã có. Trả về True nếu vừa thêm cột; chạy lại
+    không đổi gì. Các hồ sơ cũ để oid trống và được gắn ở lần đăng nhập Entra đầu tiên của họ.
+    """
+    added = "oid" not in {column["name"] for column in inspect(conn).get_columns("users")}
+    if added:
+        conn.execute(text("ALTER TABLE users ADD oid VARCHAR(36) NULL"))
+    ux_users_oid.create(conn, checkfirst=True)
+    return added
+
+
 def has_legacy_schema(engine) -> bool:
     """Bảng `documents` có cột `payload` nghĩa là đang dùng lược đồ JSON cũ."""
     inspector = inspect(engine)
@@ -301,6 +320,7 @@ class AzureSQLRepo:
         with self.engine.begin() as conn:
             upgrade_check_constraints(conn)
             upgrade_notification_doc_id(conn)
+            upgrade_users_oid(conn)
             for name in wf.DEPARTMENTS:
                 self._ensure_department(conn, name)
 
@@ -318,6 +338,7 @@ class AzureSQLRepo:
         optional = {
             "status": row.status,
             "password_hash": row.password_hash,
+            "oid": row.oid,
             "registered_at": _from_dt(row.registered_at),
             "approved_by": row.approved_by,
             "approved_at": _from_dt(row.approved_at),
@@ -333,6 +354,7 @@ class AzureSQLRepo:
             "department": user["department"],
             "status": user.get("status"),
             "password_hash": user.get("password_hash"),
+            "oid": user.get("oid"),
             "registered_at": _to_dt(user.get("registered_at")),
             "approved_by": user.get("approved_by"),
             "approved_at": _to_dt(user.get("approved_at")),
@@ -402,6 +424,11 @@ class AzureSQLRepo:
     def get_user(self, email: str) -> dict | None:
         with self.engine.connect() as conn:
             row = conn.execute(select(users).where(users.c.email == email)).first()
+        return self._user_from_row(row) if row else None
+
+    def get_user_by_oid(self, oid: str) -> dict | None:
+        with self.engine.connect() as conn:
+            row = conn.execute(select(users).where(users.c.oid == oid)).first()
         return self._user_from_row(row) if row else None
 
     def list_users(self) -> list[dict]:

@@ -51,7 +51,7 @@
 <section class="card">
   <div class="table-wrap">
   <table class="table">
-    <thead><tr><th>Email</th><th>Họ tên</th><th>Vai trò</th><th>Bộ phận</th>{% if password_mode %}<th>Trạng thái</th>{% endif %}<th></th></tr></thead>
+    <thead><tr><th>Email</th><th>Họ tên</th><th>Vai trò</th><th>Bộ phận</th>{% if password_mode %}<th>Trạng thái</th>{% endif %}{% if entra_mode %}<th>Tài khoản Microsoft</th>{% endif %}<th></th></tr></thead>
     <tbody>
     {% for u in users %}
       {% set locked = u.status == 'rejected' %}
@@ -71,12 +71,15 @@
         {% if password_mode %}<td>{{ ACCOUNT_STATUS.get(u.status or 'active') }}{% if not u.password_hash and auth_mode != 'demo' %} <small class="muted">(chưa có mật khẩu)</small>{% endif %}
           <input type="password" name="password" form="user-{{ loop.index }}" minlength="8" maxlength="128" autocomplete="new-password" placeholder="Đặt lại mật khẩu (tùy chọn)" aria-label="Mật khẩu mới cho {{ u.email }}">
         </td>{% endif %}
+        {% if entra_mode %}<td>{% if u.oid %}Đã liên kết{% else %}<span class="muted">Chưa đăng nhập</span>{% endif %}</td>{% endif %}
         <td class="row-actions">
           <form id="user-{{ loop.index }}" method="post" action="{{ url_for('main.users') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="email" value="{{ u.email }}">
             <input type="hidden" name="name" value="{{ u.name }}">
             <button class="btn" type="submit" name="action" value="save">Lưu</button>
+            {% if entra_mode and u.oid %}<button class="btn" type="submit" name="action" value="unlink" formnovalidate
+              data-confirm="Gỡ liên kết tài khoản Microsoft của {{ u.email }}? Người đăng nhập tiếp theo với email này sẽ được gắn lại.">Gỡ liên kết</button>{% endif %}
             {% if password_mode and u.email != user.email %}
               {% if locked %}
               <button class="btn" type="submit" name="action" value="unlock">Mở khóa</button>
