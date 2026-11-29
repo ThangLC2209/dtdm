@@ -195,6 +195,11 @@ Theo thứ tự đề xuất:
 
 | Việc | Ghi chú |
 | --- | --- |
+| Xuất CSV | Hiện chỉ xuất Excel (danh sách chứng từ và báo cáo năm) |
+| Xem trước DOCX và XLSX | Hiện chỉ xem trước PDF, PNG, JPG; hai loại còn lại chỉ tải về. Cần chuyển đổi phía máy chủ |
+| Hộp xác nhận trước khi hủy chứng từ | CSP chặn mã chạy trong trang, nên cần thêm một tệp JavaScript riêng trong `app/static/` |
+| Admin hủy chứng từ bị bỏ quên | Hiện chỉ người nộp hủy được; cho admin hủy là thay đổi quy tắc nghiệp vụ cần chốt trước |
+| Tùy chọn tắt email thông báo | Người dùng chưa tự tắt được; cần thêm cột cấu hình theo người dùng |
 | Quét virus tệp tải lên | Ví dụ Microsoft Defender for Storage. Hiện chỉ kiểm tra đuôi và chữ ký đầu tệp |
 | Lọc, phân trang, tổng hợp bằng SQL | Cần khi dữ liệu lớn |
 | Bộ đếm chống dò mật khẩu dùng chung | Lưu trong database hoặc Redis để chính xác khi chạy nhiều bản |
@@ -209,4 +214,4 @@ Backend GCP cũ (`app/backends/gcp.py`) và script `deploy/deploy.sh`, `deploy/c
 
 ## Trạng thái
 
-Toàn bộ test chạy trên máy (không cần cloud) đều qua. Chưa kiểm chứng trên Azure thật: chạy `azure-deploy.ps1` đầu-cuối, đăng nhập Entra, và hành vi khóa dòng khi nhiều người thao tác đồng thời trên Azure SQL. Hãy làm theo checklist trong `docs/DEPLOY.md` sau lần triển khai đầu tiên.
+Toàn bộ test chạy trên máy (không cần cloud) đều qua. Chưa kiểm chứng trên Azure thật: chạy `azure-deploy.ps1` đầu-cuối, đăng nhập Entra, gửi email thật qua Azure Communication Services, và hành vi khóa dòng khi nhiều người thao tác đồng thời trên Azure SQL. Bản xem trước PDF mới được kiểm tra bằng test phía máy chủ, chưa xác nhận trên trình duyệt có bộ xem PDF. Hãy làm theo checklist trong `docs/DEPLOY.md` sau lần triển khai đầu tiên.
