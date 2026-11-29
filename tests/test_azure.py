@@ -387,6 +387,28 @@ def test_sql_server_row_locks_are_emitted_for_documents_and_counters():
     assert "FOR UPDATE" in pg_sql and "UPDLOCK" not in pg_sql
 
 
+def test_mysql_schema_keeps_milliseconds_and_row_locks():
+    """MySQL mặc định DATETIME cắt mili giây, làm lệch thứ tự lịch sử xử lý trong cùng một giây."""
+    from sqlalchemy.dialects import mysql
+    from sqlalchemy.schema import CreateTable
+    ddl = str(CreateTable(azure.documents).compile(dialect=mysql.dialect()))
+    assert "created_at DATETIME(3)" in ddl and "updated_at DATETIME(3)" in ddl
+    lock_sql = str(azure.documents_lock_query(azure.documents.c.id == "d1").compile(dialect=mysql.dialect()))
+    assert "FOR UPDATE" in lock_sql and "UPDLOCK" not in lock_sql
+
+
+def test_local_backend_stores_data_in_sql_when_local_sql_url_is_set(tmp_path):
+    """BACKEND=local + LOCAL_SQL_URL: dữ liệu vào CSDL SQL trên máy, tệp vẫn lưu ở DATA_DIR."""
+    app = create_app({"BACKEND": "local", "AUTH_MODE": "demo", "DATA_DIR": str(tmp_path),
+                      "LOCAL_SQL_URL": f"sqlite:///{tmp_path / 'local.db'}"})
+    services = app.extensions["svc"]
+    assert isinstance(services.repo, azure.AzureSQLRepo)
+    assert services.repo.list_users()  # tài khoản demo được tạo trong bảng users
+    assert not (tmp_path / "db.json").exists()
+    services.storage.save("documents/d1/a/x.pdf", b"%PDF-1.4", "application/pdf")
+    assert services.storage.read("documents/d1/a/x.pdf") == b"%PDF-1.4"
+
+
 def test_document_codes_are_sequential_and_unique(repo):
     codes = [repo.next_code() for _ in range(5)]
     assert codes == sorted(set(codes)) and len(codes) == 5

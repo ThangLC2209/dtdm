@@ -47,6 +47,9 @@ def load_config() -> dict:
         "AUTH_MODE": auth_mode,
         "SECRET_KEY": env("SECRET_KEY", DEFAULT_SECRET_KEY),
         "DATA_DIR": env("DATA_DIR", "./data"),
+        # Chỉ dùng khi BACKEND=local: lưu dữ liệu vào SQL (MySQL, SQLite...) thay cho data/db.json
+        # để xem bảng bằng công cụ quản trị CSDL. Ví dụ: mysql+pymysql://root:<mật-khẩu>@localhost/chungtu?charset=utf8mb4
+        "LOCAL_SQL_URL": env("LOCAL_SQL_URL", ""),
         "GCP_PROJECT": env("GOOGLE_CLOUD_PROJECT"),
         "BUCKET": env("BUCKET"),
         "PUBSUB_TOPIC": env("PUBSUB_TOPIC", "chungtu-events"),
