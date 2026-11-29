@@ -29,7 +29,7 @@ Triển khai: `deploy/azure-deploy.ps1` (PowerShell, cần `az login`), hướng
 
 ## Kiến trúc
 
-**Một giao diện repository, ba backend.** `services.build_services(config)` chọn theo `BACKEND` và trả `Services(repo, storage, publisher)`: `backends/local.py` (JSON + thư mục tệp), `backends/azure.py` (Azure SQL, Blob, Service Bus), `backends/gcp.py` (bản cũ). Mọi repository nhận và trả về **cùng dạng dict** (ví dụ chứng từ có `versions` và `approvals` lồng bên trong, thời gian là chuỗi ISO UTC dạng `2026-11-16T03:00:00.000Z`). Routes, workflow và worker không biết backend nào đang chạy. Thêm phương thức repository thì phải thêm cho cả `LocalRepo` và `AzureSQLRepo`.
+**Một giao diện repository, ba backend.** `services.build_services(config)` chọn theo `BACKEND` và trả `Services(repo, storage, publisher)`: `backends/local.py` (JSON + thư mục tệp; đặt `LOCAL_SQL_URL` thì local dùng `AzureSQLRepo` trên MySQL/SQLite của máy), `backends/azure.py` (Azure SQL, Blob, Service Bus), `backends/gcp.py` (bản cũ). Mọi repository nhận và trả về **cùng dạng dict** (ví dụ chứng từ có `versions` và `approvals` lồng bên trong, thời gian là chuỗi ISO UTC dạng `2026-11-16T03:00:00.000Z`). Routes, workflow và worker không biết backend nào đang chạy. Thêm phương thức repository thì phải thêm cho cả `LocalRepo` và `AzureSQLRepo`.
 
 **Luồng đổi trạng thái chứng từ** (nộp, duyệt, từ chối, rút lại, nộp lại, hủy):
 1. `workflow.py` chứa hàm thuần, trả về `(updates, audit, event)` và ném `WorkflowError` khi sai quy tắc. Không đọc ghi dữ liệu.

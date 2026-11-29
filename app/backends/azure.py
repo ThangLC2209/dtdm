@@ -12,7 +12,7 @@ from urllib.parse import quote
 from sqlalchemy import (BigInteger, Boolean, CheckConstraint, Column, DateTime, ForeignKey, Index,
                         Integer, MetaData, String, Table, Unicode, create_engine, event, func, inspect,
                         select, text, update)
-from sqlalchemy.dialects import mssql
+from sqlalchemy.dialects import mssql, mysql
 
 from .. import workflow as wf
 
@@ -23,8 +23,10 @@ USER_STATUSES = ("pending", "active", "rejected")
 
 metadata = MetaData()
 
-# DATETIME2(3) trên Azure SQL (chính xác tới mili giây, như chuỗi ISO ứng dụng dùng)
-Timestamp = DateTime().with_variant(mssql.DATETIME2(3), "mssql")
+# DATETIME2(3) trên Azure SQL (chính xác tới mili giây, như chuỗi ISO ứng dụng dùng).
+# MySQL mặc định DATETIME bỏ phần mili giây nên phải ghi rõ fsp=3 (chạy local với LOCAL_SQL_URL).
+Timestamp = (DateTime().with_variant(mssql.DATETIME2(3), "mssql")
+             .with_variant(mysql.DATETIME(fsp=3), "mysql", "mariadb"))
 
 
 def _in(column: str, values) -> str:

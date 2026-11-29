@@ -124,6 +124,26 @@ Các mật khẩu này công khai trong repo: không dùng trên Azure hay với
 
 **Email khi chạy local:** mặc định `MAIL_BACKEND=console`, hệ thống không gửi thật mà ghi nội dung email (kể cả liên kết đặt lại mật khẩu) ra log của tiến trình, nên bấm **Quên mật khẩu?** ở trang đăng nhập rồi copy liên kết từ log để thử. Đặt `MAIL_BACKEND=none` để tắt hẳn email và chức năng quên mật khẩu.
 
+### Lưu dữ liệu vào MySQL trên máy (xem bảng bằng VS Code)
+
+Mặc định dữ liệu nằm trong `data/db.json`. Đặt biến `LOCAL_SQL_URL` thì ứng dụng dùng **cùng lược đồ SQL như Azure SQL** (xem [docs/DATABASE.md](docs/DATABASE.md)) nhưng lưu vào MySQL trên máy; tệp chứng từ vẫn nằm trong `data/files/`. Bảng được tạo tự động khi khởi động.
+
+1. Tạo database (một lần), trong MySQL Workbench hoặc dòng lệnh `mysql -u root -p`:
+   ```sql
+   CREATE DATABASE chungtu CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+   ```
+2. Cài driver (đã có trong `requirements-local.txt`): `pip install -r requirements-local.txt`.
+3. Chạy ứng dụng với MySQL, trong cùng một cửa sổ terminal:
+   ```powershell
+   $env:LOCAL_SQL_URL = "mysql+pymysql://root:<mật-khẩu-MySQL>@localhost:3306/chungtu?charset=utf8mb4"
+   python scripts/seed_demo.py   # tùy chọn: tạo dữ liệu mẫu vào MySQL
+   python main.py
+   ```
+   Mật khẩu có ký tự đặc biệt thì mã hóa URL (`@` → `%40`, `#` → `%23`, `:` → `%3A`). Biến chỉ có hiệu lực trong cửa sổ terminal đó; mở terminal mới (hoặc `Remove-Item Env:LOCAL_SQL_URL`) là quay về `data/db.json`. Hai nơi lưu độc lập, dữ liệu không tự chép qua lại.
+4. Xem bảng trong VS Code: cài extension **MySQL** (Database Client, tác giả Weijan Chen) hoặc **SQLTools** kèm **SQLTools MySQL/MariaDB**, tạo kết nối `localhost`, cổng `3306`, user `root`, database `chungtu`. Các bảng chính: `users`, `documents`, `document_versions`, `approvals`, `audit_log`, `notifications`.
+
+`LOCAL_SQL_URL` chỉ dùng cho máy cá nhân. Trên Azure ứng dụng dùng `AZURE_SQL_URL` (Azure SQL).
+
 ### Chạy kiểm thử
 
 ```powershell
@@ -170,6 +190,7 @@ Script đã đặt sẵn các biến này. Bảng dùng khi cần cấu hình ta
 | Biến | Mục đích |
 | --- | --- |
 | `BACKEND` | `local` (mặc định) hoặc `azure` |
+| `LOCAL_SQL_URL` | Chỉ với `BACKEND=local`: URL SQLAlchemy của CSDL trên máy (ví dụ MySQL) thay cho `data/db.json` |
 | `AUTH_MODE` | `password` hoặc `entra` khi chạy cloud; `demo` chỉ dùng local |
 | `SECRET_KEY` | Khóa ký session cookie ngẫu nhiên, tối thiểu 32 ký tự |
 | `ADMIN_EMAILS` | Email quản trị khởi tạo, cách nhau bằng dấu phẩy |

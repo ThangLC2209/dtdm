@@ -70,7 +70,12 @@ def build_services(config: dict) -> Services:
         publisher = gcp.PubSubPublisher(config.get("GCP_PROJECT"), config["PUBSUB_TOPIC"])
     else:
         from .backends import local
-        repo = local.LocalRepo(config["DATA_DIR"])
+        if config.get("LOCAL_SQL_URL"):
+            # Cùng repository SQL như trên Azure, chạy với CSDL trên máy (MySQL, SQLite...)
+            from .backends.azure import AzureSQLRepo
+            repo = AzureSQLRepo(config["LOCAL_SQL_URL"])
+        else:
+            repo = local.LocalRepo(config["DATA_DIR"])
         storage = local.LocalStorage(config["DATA_DIR"])
         # Đọc services.mailer lúc gọi (không chụp sẵn) để test có thể thay bộ gửi email
         publisher = local.LocalPublisher(
