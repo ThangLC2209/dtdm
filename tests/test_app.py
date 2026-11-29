@@ -1140,4 +1140,4 @@ def test_bell_notification_without_document_works_on_both_backends(app):
     Browser(app).post("/register", {"email": "moi@congty.vn", "name": "Người Mới", "password": "Matkhau123",
                                     "confirm": "Matkhau123"})
     (note,) = app.extensions["svc"].repo.list_notifications("admin@example.com")
-    assert note["doc_id"] is None and note["code"] == "" and "moi@congty.vn" in note["message"]
+    assert note["doc_id"] is None and note["code"] == "" and "moi@congty.vn" in note["message"] and "Người Mới" in note["message"]
