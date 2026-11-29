@@ -1107,3 +1107,17 @@ def test_registration_notifies_admins_by_email_and_nav_badge(pw_app):
     home = admin.client.get("/").get_data(as_text=True)
     assert 'aria-label="2 tài khoản chờ duyệt"' in home
     assert "Có 2 nhân viên mới đăng ký đang chờ duyệt" in home
+
+
+def test_demo_mode_admin_sees_pending_registration_and_approves(app):
+    guest = Browser(app)
+    guest.post("/register", {"email": "moi@congty.vn", "name": "Người Mới", "password": "Matkhau123",
+                             "confirm": "Matkhau123"})
+    admin = Browser(app, "admin@example.com")
+    page = admin.client.get("/admin/users").get_data(as_text=True)
+    assert "Đăng ký chờ duyệt (1)" in page and "moi@congty.vn" in page and "Người Mới" in page
+    admin.post("/admin/users", {"email": "moi@congty.vn", "name": "Người Mới", "role": "employee",
+                                "department": "Kỹ thuật", "action": "approve"})
+    user = app.extensions["svc"].repo.get_user("moi@congty.vn")
+    assert user["status"] == "active" and user["department"] == "Kỹ thuật"
+    assert guest.post("/login", {"email": "moi@congty.vn", "password": "Matkhau123"}).status_code == 302

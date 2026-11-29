@@ -1062,7 +1062,8 @@ def change_password():
 @auth.roles_required("admin")
 def users():
     repo = svc().repo
-    password_mode = current_app.config["AUTH_MODE"] == "password"
+    # Chế độ demo cũng cho đăng ký tự do nên cần danh sách chờ duyệt và quản lý trạng thái tài khoản
+    password_mode = current_app.config["AUTH_MODE"] in ("password", "demo")
     if request.method == "POST":
         email = request.form.get("email", "").strip().lower()
         name = request.form.get("name", "").strip()[:80]

@@ -68,7 +68,7 @@
             {% for d in DEPARTMENTS %}<option {% if d == u.department %}selected{% endif %}>{{ d }}</option>{% endfor %}
           </select>
         </td>
-        {% if password_mode %}<td>{{ ACCOUNT_STATUS.get(u.status or 'active') }}{% if not u.password_hash %} <small class="muted">(chưa có mật khẩu)</small>{% endif %}
+        {% if password_mode %}<td>{{ ACCOUNT_STATUS.get(u.status or 'active') }}{% if not u.password_hash and auth_mode != 'demo' %} <small class="muted">(chưa có mật khẩu)</small>{% endif %}
           <input type="password" name="password" form="user-{{ loop.index }}" minlength="8" maxlength="128" autocomplete="new-password" placeholder="Đặt lại mật khẩu (tùy chọn)" aria-label="Mật khẩu mới cho {{ u.email }}">
         </td>{% endif %}
         <td class="row-actions">
