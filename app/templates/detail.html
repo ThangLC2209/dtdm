@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_viewer.html" import viewer_stage %}
 {% from "_macros.html" import status_badge with context %}
 {% block title %}{{ doc.code }} · Chứng từ số{% endblock %}
 {% block content %}
@@ -16,7 +17,6 @@
 
 <div class="detail-grid">
   <div class="detail-main">
-    {% macro tool_icon(path) -%}<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ path }}"/></svg>{%- endmacro %}
     <section class="card card-flush viewer" id="viewer"
       {%- if preview_kind %} data-viewer data-kind="{{ preview_kind }}" data-src="{{ url_for('main.preview', doc_id=doc.id, version=current.version) }}"
       data-pdfjs="{{ url_for('static', filename='vendor/pdfjs/pdf.min.mjs') }}" data-worker="{{ url_for('static', filename='vendor/pdfjs/pdf.worker.min.mjs') }}"
@@ -30,41 +30,9 @@
         <a class="btn btn-sm" href="{{ url_for('main.download', doc_id=doc.id, version=current.version) }}">Tải xuống</a>
       </div>
       {% if preview_kind %}
-      <div class="viewer-tools" role="toolbar" aria-label="Công cụ xem trước" data-tools hidden>
-        <div class="tool-group" data-only="pdf">
-          <button class="tool-btn" type="button" data-act="prev" aria-label="Trang trước" title="Trang trước" disabled>{{ tool_icon('M15 18l-6-6 6-6') }}</button>
-          <span class="page-ind"><input type="number" min="1" value="1" data-page aria-label="Số trang" disabled> / <span data-pages>–</span></span>
-          <button class="tool-btn" type="button" data-act="next" aria-label="Trang sau" title="Trang sau" disabled>{{ tool_icon('M9 18l6-6-6-6') }}</button>
-        </div>
-        <div class="tool-group">
-          <button class="tool-btn" type="button" data-act="zoom-out" aria-label="Thu nhỏ" title="Thu nhỏ" disabled>{{ tool_icon('M5 12h14') }}</button>
-          <button class="tool-btn tool-zoom" type="button" data-act="zoom-reset" aria-label="Đặt lại mức phóng to" title="Vừa khung" disabled><span data-zoom-label>100%</span></button>
-          <button class="tool-btn" type="button" data-act="zoom-in" aria-label="Phóng to" title="Phóng to" disabled>{{ tool_icon('M12 5v14M5 12h14') }}</button>
-        </div>
-        <div class="tool-group" data-only="pdf image">
-          <button class="tool-btn" type="button" data-act="rotate" aria-label="Xoay 90 độ" title="Xoay 90 độ" disabled>{{ tool_icon('M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5') }}</button>
-        </div>
-        <div class="tool-group tool-end">
-          <button class="tool-btn" type="button" data-act="fullscreen" aria-label="Toàn màn hình" title="Toàn màn hình">
-            <span data-fs-on>{{ tool_icon('M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3') }}</span>
-            <span data-fs-off hidden>{{ tool_icon('M3 8h3a2 2 0 0 0 2-2V3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M21 16h-3a2 2 0 0 0-2 2v3') }}</span>
-          </button>
-        </div>
-      </div>
-      <div class="viewer-stage" data-stage tabindex="0" aria-label="Nội dung {{ current.filename }}">
-        <div class="viewer-status" data-status role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span data-status-text>Đang tải bản xem trước…</span></div>
-        <div class="viewer-error" data-error role="alert" hidden>
-          <strong>Không xem trước được</strong>
-          <p data-error-text></p>
-          <div class="actions">
-            <button class="btn" type="button" data-act="retry">Thử lại</button>
-            <a class="btn btn-primary" href="{{ url_for('main.download', doc_id=doc.id, version=current.version) }}">Tải xuống</a>
-          </div>
-        </div>
-        <div class="viewer-content" data-content></div>
-        <noscript><div class="viewer-empty"><p>Cần bật JavaScript để xem trước tệp.</p>
-          <a class="btn btn-primary" href="{{ url_for('main.download', doc_id=doc.id, version=current.version) }}">Tải tệp để xem</a></div></noscript>
-      </div>
+      {{ viewer_stage(current.filename, url_for('main.download', doc_id=doc.id, version=current.version)) }}
+      <noscript><div class="viewer-empty"><p>Cần bật JavaScript để xem trước tệp.</p>
+        <a class="btn btn-primary" href="{{ url_for('main.download', doc_id=doc.id, version=current.version) }}">Tải tệp để xem</a></div></noscript>
       {% else %}
       <div class="viewer-empty">
         <p>Định dạng {{ current.filename.rsplit('.', 1)[-1]|upper }} không xem trực tiếp được trên trình duyệt.</p>

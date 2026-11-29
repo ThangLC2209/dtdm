@@ -2,6 +2,8 @@
 // - PDF: dựng bằng pdf.js (kèm trong static/vendor), cuộn liên tục, dựng từng trang khi cần.
 // - Ảnh: vẽ lên canvas để phóng to và xoay.
 // - DOCX/XLSX: máy chủ chuyển sang HTML đã lọc, hiển thị trong iframe sandbox (không chạy script).
+// Trang nộp chứng từ dùng lại trình xem này cho tệp vừa chọn (chưa lưu): khung có thuộc tính data-local,
+// không tự tải; newdoc-preview.js gửi sự kiện "viewer:open" kèm đối tượng File, tệp không rời trình duyệt.
 // Không dùng script nội tuyến vì CSP chỉ cho phép script cùng nguồn.
 
 const root = document.querySelector("[data-viewer]");
@@ -10,8 +12,9 @@ if (root) start(root);
 class ViewerError extends Error {}
 
 function start(root) {
-  const kind = root.dataset.kind;
+  let kind = root.dataset.kind;
   const src = root.dataset.src;
+  let local = null; // File người dùng vừa chọn ở trang nộp chứng từ (chỉ PDF và ảnh)
   const $ = (selector) => root.querySelector(selector);
   const stage = $("[data-stage]");
   const content = $("[data-content]");
@@ -30,10 +33,13 @@ function start(root) {
   let booting = 0;
 
   // Chỉ hiện các nhóm nút phù hợp với loại tệp
-  tools.querySelectorAll("[data-only]").forEach((group) => {
-    group.hidden = !group.dataset.only.split(" ").includes(kind);
-  });
-  tools.hidden = false;
+  function applyKind() {
+    tools.querySelectorAll("[data-only]").forEach((group) => {
+      group.hidden = !group.dataset.only.split(" ").includes(kind);
+    });
+    tools.hidden = false;
+  }
+  applyKind();
 
   function setBusy(message) {
     status.querySelector("[data-status-text]").textContent = message;
@@ -98,7 +104,7 @@ function start(root) {
 
   // ------------------------------------------------------------------ ảnh
   async function openImage() {
-    const blob = await (await load(src)).blob();
+    const blob = local || await (await load(src)).blob();
     let bitmap;
     try {
       bitmap = await createImageBitmap(blob);
@@ -138,8 +144,7 @@ function start(root) {
 
   // ------------------------------------------------------------------ PDF
   async function openPdf() {
-    const response = await load(src);
-    const data = new Uint8Array(await response.arrayBuffer());
+    const data = new Uint8Array(await (local ? local.arrayBuffer() : (await load(src)).arrayBuffer()));
     const pdfjs = await import(root.dataset.pdfjs);
     pdfjs.GlobalWorkerOptions.workerSrc = root.dataset.worker;
     let pdf;
@@ -399,7 +404,19 @@ function start(root) {
     resizeTimer = setTimeout(() => engine && engine.relayout(), 150);
   });
 
+  // Trang nộp chứng từ: mở lại với tệp khác mỗi lần người dùng chọn tệp
+  root.addEventListener("viewer:open", (event) => {
+    kind = event.detail.kind;
+    local = event.detail.file;
+    root.dataset.kind = kind;
+    root.dataset.title = event.detail.title;
+    state.zoom = 1;
+    state.rotation = 0;
+    applyKind();
+    boot();
+  });
+
   buttons.forEach((button) => { button.disabled = !["fullscreen", "retry"].includes(button.dataset.act); });
   pageInput.disabled = true;
-  boot();
+  if (src) boot(); // khung data-local chưa có tệp thì chờ sự kiện viewer:open
 }

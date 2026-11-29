@@ -20,6 +20,7 @@
   - **XLSX:** mọi trang tính hiển thị dưới dạng tab (chuyển sheet không cần script), cuộn ngang và dọc, tối đa 500 dòng × 50 cột mỗi sheet và 20 sheet; giá trị lưu sẵn trong tệp, không tính lại công thức.
   - Có toàn màn hình, trạng thái đang tải, thông báo lỗi kèm nút "Thử lại" và "Tải xuống"; dùng được trên máy tính, máy tính bảng và điện thoại. Định dạng không hỗ trợ chỉ có nút tải xuống.
   - Mỗi lượt xem trước được ghi vào nhật ký kiểm toán (hành động "Xem trước"; cùng người, cùng phiên bản trong 10 phút chỉ ghi một dòng) và không lẫn vào lịch sử xử lý của chứng từ.
+  - **Xem lại tệp trước khi nộp:** ở trang Nộp chứng từ, vừa chọn tệp PDF hoặc ảnh là hiện ngay khung xem (phóng to, xoay, chuyển trang, toàn màn hình) dựng trong trình duyệt; tệp chưa được gửi đi cho tới khi bấm Nộp. DOCX/XLSX chỉ xem được sau khi nộp vì cần máy chủ chuyển đổi.
   - **Quét virus (tùy chọn, Azure):** chạy script với `-MalwareScan` để bật Microsoft Defender for Storage. Ứng dụng chỉ cho xem trước hoặc tải tệp khi Defender báo "No threats found"; tệp đang quét, có mã độc, không quét được hoặc không hỏi được kết quả đều bị chặn. Chi tiết và chi phí ở `docs/DEPLOY.md`.
 
 **Tra cứu và báo cáo**
@@ -74,7 +75,7 @@ app/
     azure.py                Azure SQL (lược đồ chuẩn hóa), Blob Storage, Service Bus
     gcp.py                  Firestore, Cloud Storage, Pub/Sub (bản cũ, giữ để tham khảo)
   templates/, static/       Giao diện tiếng Việt. templates/_auth.html là khung chung của các trang xác thực;
-                            static/auth.js thêm nút Hiện/Ẩn mật khẩu; static/viewer.js là trình xem trước;
+                            static/auth.js thêm nút Hiện/Ẩn mật khẩu; static/newdoc-preview.js xem lại tệp vừa chọn trước khi nộp; static/viewer.js là trình xem trước;
                             static/vendor/pdfjs là pdf.js. Không có script nội tuyến vì CSP chỉ cho script cùng nguồn
 tests/                      pytest: workflow, HTTP, backend Azure, báo cáo, giới hạn thử sai
 scripts/                    seed_demo.py (chứng từ mẫu), seed_demo_accounts.py (tài khoản demo có mật khẩu giả), migrate_sql_schema.py (đổi lược đồ SQL cũ)

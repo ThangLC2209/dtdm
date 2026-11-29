@@ -287,6 +287,23 @@ def test_cancel_form_asks_for_confirmation_with_a_static_script(app):
     assert an.get("/static/confirm.js").status_code == 200
 
 
+def test_new_document_form_previews_the_chosen_file_without_inline_script(app):
+    browser = Browser(app, AN)
+    page = browser.get("/documents/new").get_data(as_text=True)
+    assert "data-preview" in page and 'data-max-bytes="10485760"' in page     # khớp giới hạn tải lên của máy chủ
+    assert 'class="viewer viewer-compact" hidden data-viewer data-local' in page     # ẩn cho tới khi chọn tệp
+    assert 'src="/static/viewer.js"' in page and 'src="/static/newdoc-preview.js"' in page
+    assert "onchange" not in page and "onsubmit" not in page                 # CSP: không script nội tuyến
+    assert 'data-act="zoom-in"' in page and "Tải xuống" not in page          # dùng chung khung xem nhưng không có tệp để tải
+    for path in ("/static/viewer.js", "/static/newdoc-preview.js"):
+        assert browser.get(path).status_code == 200
+    assert "viewer:open" in browser.get("/static/viewer.js").get_data(as_text=True)
+    # Trang chi tiết vẫn dựng khung xem từ cùng macro và vẫn có nút tải xuống
+    doc_id = doc_id_of(browser.submit())
+    detail = browser.get(f"/documents/{doc_id}").get_data(as_text=True)
+    assert 'data-act="zoom-in"' in detail and f"/documents/{doc_id}/file/1" in detail and "data-local" not in detail
+
+
 def test_preview_streams_pdf_only_to_allowed_users(app):
     doc_id = doc_id_of(Browser(app, AN).submit())
     response = Browser(app, CUONG).get(f"/documents/{doc_id}/file/1/preview")

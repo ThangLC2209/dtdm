@@ -739,7 +739,8 @@ def render_new_form(form):
     """Biểu mẫu nộp chứng từ; ngày chứng từ không được sau hôm nay (giờ Việt Nam)."""
     return render_template("new.html", form=form, VAT_RATES=accounting.VAT_RATES,
                            today=utcnow().astimezone(VN_TZ).date().isoformat(),
-                           attestation=accounting.ATTESTATION)
+                           attestation=accounting.ATTESTATION,
+                           max_upload=current_app.config["MAX_CONTENT_LENGTH"])
 
 
 @bp.post("/documents")

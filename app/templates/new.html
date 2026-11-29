@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_viewer.html" import viewer_stage %}
 {% block title %}Nộp chứng từ · Chứng từ số{% endblock %}
 {% block content %}
 <div class="page-head"><h1>Nộp chứng từ</h1></div>
@@ -71,9 +72,17 @@
       <textarea name="description" rows="3" maxlength="1000" placeholder="Nội dung, kỳ thanh toán">{{ form.get('description', '') }}</textarea>
     </label>
     <label>Tệp chứng từ
-      <input type="file" name="file" required accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx">
-      <small class="muted">PDF, PNG, JPG, DOCX hoặc XLSX, tối đa 10 MB.</small>
+      <input type="file" name="file" required accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx" data-preview data-max-bytes="{{ max_upload }}">
+      <small class="muted">PDF, PNG, JPG, DOCX hoặc XLSX, tối đa 10 MB. PDF và ảnh được xem lại ngay bên dưới trước khi nộp.</small>
     </label>
+    <p class="hint" data-preview-note hidden></p>
+    <div class="viewer viewer-compact" hidden data-viewer data-local data-kind="pdf" data-title=""
+      data-pdfjs="{{ url_for('static', filename='vendor/pdfjs/pdf.min.mjs') }}" data-worker="{{ url_for('static', filename='vendor/pdfjs/pdf.worker.min.mjs') }}">
+      <div class="viewer-bar">
+        <div><strong data-file-name></strong><small class="muted" data-file-meta></small></div>
+      </div>
+      {{ viewer_stage("tệp sắp nộp") }}
+    </div>
     <label class="check">
       <input type="checkbox" name="attest" value="1" required {% if form.get('attest') == '1' %}checked{% endif %}>
       <span>{{ attestation }}</span>
@@ -86,3 +95,5 @@
   </form>
 </section>
 {% endblock %}
+{% block scripts %}<script type="module" src="{{ url_for('static', filename='viewer.js') }}"></script>
+<script type="module" src="{{ url_for('static', filename='newdoc-preview.js') }}"></script>{% endblock %}
