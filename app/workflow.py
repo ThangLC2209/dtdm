@@ -51,7 +51,11 @@ ACTION_LABELS = {
     "cancel": "Hủy",
     # Chỉ ghi nhật ký kiểm toán, không đổi trạng thái chứng từ và không hiện trong lịch sử xử lý
     "preview": "Xem trước",
+    "download": "Tải xuống",
 }
+# Các hành động chỉ để kiểm toán truy cập tệp; phần còn lại là thao tác xử lý chứng từ
+ACCESS_ACTIONS = ("preview", "download")
+PROCESS_ACTIONS = tuple(a for a in ACTION_LABELS if a not in ACCESS_ACTIONS)
 
 
 class WorkflowError(Exception):
@@ -134,10 +138,15 @@ def _audit(doc: dict, user: dict, action: str, from_status: str | None, to_statu
     }
 
 
-def preview_audit(doc: dict, user: dict, version: dict, now: str) -> dict:
-    """Bản ghi kiểm toán cho lượt xem trước tệp; trạng thái chứng từ giữ nguyên."""
+def file_access_audit(action: str, doc: dict, user: dict, version: dict, now: str) -> dict:
+    """Bản ghi kiểm toán cho lượt xem trước hoặc tải xuống tệp; trạng thái chứng từ giữ nguyên."""
+    assert action in ACCESS_ACTIONS
     comment = f"Phiên bản {version['version']}: {version['filename']}"[:1000]
-    return _audit(doc, user, "preview", doc["status"], doc["status"], comment, now)
+    return _audit(doc, user, action, doc["status"], doc["status"], comment, now)
+
+
+def preview_audit(doc: dict, user: dict, version: dict, now: str) -> dict:
+    return file_access_audit("preview", doc, user, version, now)
 
 
 def _event(event_type: str, doc: dict, user: dict, status: str, comment: str, now: str) -> dict:

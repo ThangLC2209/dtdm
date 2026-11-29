@@ -489,8 +489,11 @@ class AzureSQLRepo:
         with self.engine.begin() as conn:
             self._insert_audit(conn, audit)
 
-    def list_audit(self, doc_id: str | None = None, limit: int = 200) -> list[dict]:
+    def list_audit(self, doc_id: str | None = None, limit: int = 200,
+                   actions: tuple | None = None) -> list[dict]:
         query = select(audit_log, documents.c.code).join(documents, documents.c.id == audit_log.c.doc_id)
+        if actions:
+            query = query.where(audit_log.c.action.in_(actions))
         if doc_id:
             query = query.where(audit_log.c.doc_id == doc_id).order_by(audit_log.c.at, audit_log.c.id)
         else:

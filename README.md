@@ -242,7 +242,7 @@ Khi chạy cloud (`BACKEND` khác `local`), ứng dụng **từ chối khởi đ
 1. Quy tắc nghiệp vụ đặt trong `app/workflow.py` dưới dạng hàm thuần, viết test trong `tests/test_workflow.py` trước.
 2. Route trong `app/routes.py` chỉ gọi workflow và repository. Thay đổi trạng thái luôn đi qua `repo.transition(...)` để có transaction, nhật ký kiểm toán và khóa dòng.
 3. Mọi backend (`local.py`, `azure.py`) phải nhận và trả về cùng dạng dict. Thêm phương thức repository thì thêm cho cả hai.
-4. Thêm trạng thái hoặc hành động mới (nhớ kiểm tra nơi hiển thị `ACTION_LABELS`, ví dụ hành động `preview` bị lọc khỏi lịch sử xử lý): cập nhật `STATUS_LABELS` hoặc `ACTION_LABELS`, thêm nhánh người nhận trong `worker.py`, thêm màu `status-<mã>` trong `style.css`. Ràng buộc CHECK của Azure SQL tự cập nhật nhờ `upgrade_check_constraints`.
+4. Thêm trạng thái hoặc hành động mới (nhớ kiểm tra nơi hiển thị `ACTION_LABELS`, ví dụ các hành động `preview`, `download` bị lọc khỏi lịch sử xử lý): cập nhật `STATUS_LABELS` hoặc `ACTION_LABELS`, thêm nhánh người nhận trong `worker.py`, thêm màu `status-<mã>` trong `style.css`. Ràng buộc CHECK của Azure SQL tự cập nhật nhờ `upgrade_check_constraints`.
 5. Chạy `python -m pytest -q` và chỉ báo "xong" khi toàn bộ test qua.
 
 **Lưu ý vận hành:** email gửi theo kiểu "gửi rồi bỏ qua": hệ thống chỉ gửi yêu cầu tới ACS, không biết email có tới hộp thư hay không, và lỗi gửi chỉ ghi log (thông báo trong ứng dụng vẫn lưu). Liên kết đặt lại mật khẩu không đăng xuất các phiên đang mở của tài khoản (phiên lưu trong cookie, chưa có kho phiên phía máy chủ). Người dùng chưa có tùy chọn tắt email thông báo.  bộ đếm chống dò mật khẩu nằm trong bộ nhớ từng tiến trình, nên khi chạy nhiều bản giới hạn thực tế là bội số của các con số ở trên. Danh sách và báo cáo đang lọc, tổng hợp bằng Python sau khi tải toàn bộ chứng từ: ổn với dữ liệu nhỏ và vừa, sẽ chậm dần khi số chứng từ lớn (chưa đo ngưỡng cụ thể).
@@ -255,8 +255,6 @@ Theo thứ tự đề xuất:
 | --- | --- |
 | Xuất CSV | Hiện chỉ xuất Excel (danh sách chứng từ và báo cáo năm) |
 | Xem trước giữ nguyên bố cục DOCX, hiển thị định dạng và công thức XLSX | Hiện DOCX chỉ giữ nội dung và bảng, XLSX chỉ hiện giá trị. Bản gốc `.doc`, `.xls` chưa được nhận. Cần dịch vụ chuyển đổi riêng nếu muốn giống Word/Excel |
-| Ghi nhật ký kiểm toán khi tải xuống | Hiện chỉ lượt xem trước được ghi vào nhật ký kiểm toán; tải xuống mới ghi log ứng dụng |
-| Lọc nhật ký theo loại thao tác | Trang Nhật ký giới hạn 200 dòng gần nhất và có cả lượt xem trước, nên nhiều lượt xem sẽ đẩy các thao tác xử lý cũ ra khỏi trang |
 | Hộp xác nhận trước khi hủy chứng từ | CSP chặn mã chạy trong trang, nên cần thêm một tệp JavaScript riêng trong `app/static/` |
 | Admin hủy chứng từ bị bỏ quên | Hiện chỉ người nộp hủy được; cho admin hủy là thay đổi quy tắc nghiệp vụ cần chốt trước |
 | Tùy chọn tắt email thông báo | Người dùng chưa tự tắt được; cần thêm cột cấu hình theo người dùng |

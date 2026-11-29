@@ -51,7 +51,7 @@ Triển khai: `deploy/azure-deploy.ps1` (PowerShell, cần `az login`), hướng
 
 ## Khi thêm trạng thái hoặc hành động mới
 
-Cập nhật `STATUS_LABELS`/`ACTION_LABELS` trong `workflow.py`, thêm nhánh người nhận và nội dung trong `worker.py`, thêm class `status-<mã viết thường>` và `stat-<mã>` trong `app/static/style.css`, và kiểm tra số cột lưới `.stats` (dashboard hiển thị một ô cho mỗi trạng thái, hiện 4 cột). Thêm tiêu đề cột ngắn cho trạng thái mới trong `short_status` của `app/templates/reports.html` (thiếu thì bảng dùng tên đầy đủ và tràn ngang). Nhớ thêm `can_<hành động>` vào quyền kiểm tra phía máy chủ. Hành động chỉ để kiểm toán (như `preview`) phải bị lọc khỏi `history` trong `document_detail`.
+Cập nhật `STATUS_LABELS`/`ACTION_LABELS` trong `workflow.py`, thêm nhánh người nhận và nội dung trong `worker.py`, thêm class `status-<mã viết thường>` và `stat-<mã>` trong `app/static/style.css`, và kiểm tra số cột lưới `.stats` (dashboard hiển thị một ô cho mỗi trạng thái, hiện 4 cột). Thêm tiêu đề cột ngắn cho trạng thái mới trong `short_status` của `app/templates/reports.html` (thiếu thì bảng dùng tên đầy đủ và tràn ngang). Nhớ thêm `can_<hành động>` vào quyền kiểm tra phía máy chủ. Hành động chỉ để kiểm toán truy cập tệp (`preview`, `download`, gom trong `wf.ACCESS_ACTIONS`) phải bị lọc khỏi `history` trong `document_detail`.
 
 ## Test
 

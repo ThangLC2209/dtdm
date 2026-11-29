@@ -216,3 +216,12 @@ def test_preview_audit_never_changes_the_document_status(status):
     assert entry["action"] == "preview" and entry["actor"] == CUONG["email"] and entry["at"] == NOW
     assert entry["from_status"] == entry["to_status"] == status
     assert entry["comment"] == "Phiên bản 2: hoa-don.pdf" and "preview" in wf.ACTION_LABELS
+
+
+def test_file_access_audit_covers_download_and_splits_actions():
+    entry = wf.file_access_audit("download", make_doc(status=wf.APPROVED), CUONG,
+                                 {"version": 1, "filename": "hoa-don.pdf"}, NOW)
+    assert entry["action"] == "download" and entry["from_status"] == entry["to_status"] == wf.APPROVED
+    assert set(wf.ACCESS_ACTIONS) <= set(wf.ACTION_LABELS)
+    assert not set(wf.ACCESS_ACTIONS) & set(wf.PROCESS_ACTIONS)
+    assert set(wf.PROCESS_ACTIONS) | set(wf.ACCESS_ACTIONS) == set(wf.ACTION_LABELS)

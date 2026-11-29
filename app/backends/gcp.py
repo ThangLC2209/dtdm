@@ -99,7 +99,10 @@ class FirestoreRepo:
     def add_audit(self, audit: dict) -> None:
         self.db.collection("audit_log").document(audit["id"]).set(audit)
 
-    def list_audit(self, doc_id: str | None = None, limit: int = 200) -> list[dict]:
+    def list_audit(self, doc_id: str | None = None, limit: int = 200,
+                   actions: tuple | None = None) -> list[dict]:
+        if actions:  # backend cũ: lọc sau khi đọc, đủ cho dữ liệu nhỏ
+            return [r for r in self.list_audit(doc_id, limit) if r["action"] in actions]
         col = self.db.collection("audit_log")
         if doc_id:
             rows = [s.to_dict() for s in

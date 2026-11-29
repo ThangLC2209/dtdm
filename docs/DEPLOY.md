@@ -140,7 +140,7 @@ Sau khi có tài khoản, nộp thử một chứng từ PDF, một ảnh, một
 - Tệp hiện ra trong khung xem, nút phóng to/thu nhỏ và toàn màn hình hoạt động.
 - Trang **Nhật ký** (quản trị viên) có dòng "Xem trước" cho mỗi lượt xem.
 - Container lưu trữ vẫn ở chế độ private: trình duyệt luôn nhận tệp qua ứng dụng (đã kiểm tra quyền xem), không có liên kết công khai tới Blob. Xem trước không cần cấp thêm quyền hay tài nguyên Azure nào; image chứa sẵn pdf.js nên không gọi CDN hay dịch vụ ngoài.
-- Nếu DOCX/XLSX báo "Không xem trước được", tải tệp xuống để kiểm tra; ứng dụng từ chối tệp có macro, cấu trúc quá lớn hoặc hỏng. Lần khởi động đầu sau khi nâng cấp, ứng dụng tự mở rộng ràng buộc CHECK của `audit_log.action` để nhận hành động mới `preview`.
+- Nếu DOCX/XLSX báo "Không xem trước được", tải tệp xuống để kiểm tra; ứng dụng từ chối tệp có macro, cấu trúc quá lớn hoặc hỏng. Lần khởi động đầu sau khi nâng cấp, ứng dụng tự mở rộng ràng buộc CHECK của `audit_log.action` để nhận các hành động mới `preview` và `download`.
 
 ## Gửi email (tùy chọn)
 

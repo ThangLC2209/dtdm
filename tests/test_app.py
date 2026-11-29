@@ -389,6 +389,44 @@ def test_preview_is_written_to_the_audit_log_without_noise(app, repo, monkeypatc
     assert "Xem trước" in Browser(app, ADMIN).get("/admin/audit").get_data(as_text=True)
 
 
+def test_download_is_audited_and_hidden_from_history(app, repo, monkeypatch):
+    doc_id = doc_id_of(Browser(app, AN).submit())
+    cuong = Browser(app, CUONG)
+    for _ in range(2):                                   # mỗi lượt tải là một hành động chủ ý, không gộp
+        assert cuong.get(f"/documents/{doc_id}/file/1").status_code in (200, 302)
+    downloads = [h for h in repo.list_audit(doc_id) if h["action"] == "download"]
+    assert len(downloads) == 2 and downloads[0]["actor"] == CUONG
+    assert downloads[0]["comment"] == "Phiên bản 1: hoa-don.pdf"
+    assert downloads[0]["from_status"] == downloads[0]["to_status"] == wf.PENDING_L1
+    Browser(app, BINH).get(f"/documents/{doc_id}/file/1")  # không có quyền: không để lại dấu vết
+    assert len([h for h in repo.list_audit(doc_id) if h["action"] == "download"]) == 2
+    assert "Tải xuống</strong>" not in cuong.get(f"/documents/{doc_id}").get_data(as_text=True)
+
+    def broken(entry):
+        raise RuntimeError("ghi nhật ký lỗi")
+    monkeypatch.setattr(app.extensions["svc"].repo, "add_audit", broken)
+    assert cuong.get(f"/documents/{doc_id}/file/1").status_code in (200, 302)  # lỗi ghi không chặn tải
+
+
+def test_audit_page_filters_by_action(app):
+    admin = Browser(app, ADMIN)
+    doc_id = doc_id_of(Browser(app, AN).submit())
+    cuong = Browser(app, CUONG)
+    cuong.get(f"/documents/{doc_id}/file/1/preview")
+    cuong.get(f"/documents/{doc_id}/file/1")
+
+    def actions(query=""):
+        page = admin.get("/admin/audit" + query).get_data(as_text=True)
+        return {label for label in wf.ACTION_LABELS.values() if f"<td>{label}</td>" in page}
+
+    assert actions() == {"Nộp chứng từ", "Xem trước", "Tải xuống"}
+    assert actions("?action=download") == {"Tải xuống"}
+    assert actions("?action=process") == {"Nộp chứng từ"}
+    assert actions("?action=bay-ba") == {"Nộp chứng từ", "Xem trước", "Tải xuống"}  # giá trị lạ: như "Tất cả"
+    assert "Không có thao tác nào khớp bộ lọc" in admin.get("/admin/audit?action=approve").get_data(as_text=True)
+    assert Browser(app, AN).get("/admin/audit?action=download").status_code == 403
+
+
 def test_audit_failure_does_not_block_preview(app, monkeypatch):
     doc_id = doc_id_of(Browser(app, AN).submit())
 

@@ -2,6 +2,17 @@
 {% block title %}Nhật ký · Chứng từ số{% endblock %}
 {% block content %}
 <div class="page-head"><h1>Nhật ký thao tác</h1></div>
+<form class="card filters" method="get" action="{{ url_for('main.audit_log') }}">
+  <label>Loại thao tác
+    <select name="action">
+      <option value="">Tất cả</option>
+      <option value="process" {% if selected == 'process' %}selected{% endif %}>Chỉ thao tác xử lý (không gồm xem, tải)</option>
+      {% for key, label in ACTION_LABELS.items() %}<option value="{{ key }}" {% if key == selected %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <div class="filter-actions"><button class="btn btn-primary" type="submit">Lọc</button>{% if selected %}<a class="btn" href="{{ url_for('main.audit_log') }}">Xóa lọc</a>{% endif %}</div>
+</form>
+
 <section class="card">
   {% if rows %}
   <div class="table-wrap">
@@ -22,7 +33,7 @@
   </table>
   </div>
   {% else %}
-  <p class="empty">Chưa có thao tác nào.</p>
+  <p class="empty">{% if selected %}Không có thao tác nào khớp bộ lọc.{% else %}Chưa có thao tác nào.{% endif %}</p>
   {% endif %}
 </section>
 {% endblock %}

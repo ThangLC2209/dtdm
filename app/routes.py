@@ -767,7 +767,7 @@ def document_detail(doc_id):
     current = next((v for v in doc["versions"] if v["version"] == wanted), latest)
     kinds = {v["version"]: previews.kind_for(v["content_type"]) for v in doc["versions"]}
     # Lượt xem trước chỉ nằm trong nhật ký kiểm toán, không hiện trong lịch sử xử lý
-    history = [h for h in svc().repo.list_audit(doc_id) if h["action"] != "preview"]
+    history = [h for h in svc().repo.list_audit(doc_id) if h["action"] not in wf.ACCESS_ACTIONS]
     return render_template("detail.html", doc=doc, history=history,
                            can_decide=wf.can_decide(g.user, doc),
                            can_resubmit=wf.can_resubmit(g.user, doc),
@@ -899,6 +899,7 @@ def download(doc_id, version):
     if meta is None:
         abort(404)
     log("INFO", "Tải tệp chứng từ", doc_id=doc_id, version=version, actor=g.user["email"])
+    record_file_access("download", doc, meta)
     try:
         url = svc().storage.signed_url(meta["object_name"], meta["filename"])
     except Exception as exc:  # thiếu quyền ký: vẫn phục vụ tệp qua ứng dụng
@@ -911,19 +912,24 @@ def download(doc_id, version):
                      download_name=meta["filename"])
 
 
-def record_preview(doc: dict, meta: dict) -> None:
-    """Ghi kiểm toán lượt xem trước. Lỗi ghi chỉ được log để không chặn người duyệt đọc chứng từ."""
+def record_file_access(action: str, doc: dict, meta: dict) -> None:
+    """Ghi kiểm toán lượt xem trước hoặc tải xuống. Lỗi ghi chỉ được log để không chặn người dùng đọc chứng từ.
+
+    Xem trước gộp các lượt cùng người, cùng phiên bản trong PREVIEW_AUDIT_WINDOW vì trình xem tải lại
+    tệp nhiều lần; mỗi lượt tải xuống là một hành động chủ ý nên luôn ghi.
+    """
     try:
         now = utcnow()
-        entry = wf.preview_audit(doc, g.user, meta, to_iso(now))
-        since = to_iso(now - PREVIEW_AUDIT_WINDOW)
-        if any(h["action"] == "preview" and h["actor"] == g.user["email"]
-               and h["comment"] == entry["comment"] and h["at"] >= since
-               for h in svc().repo.list_audit(doc["id"])):
-            return
+        entry = wf.file_access_audit(action, doc, g.user, meta, to_iso(now))
+        if action == "preview":
+            since = to_iso(now - PREVIEW_AUDIT_WINDOW)
+            if any(h["action"] == "preview" and h["actor"] == g.user["email"]
+                   and h["comment"] == entry["comment"] and h["at"] >= since
+                   for h in svc().repo.list_audit(doc["id"])):
+                return
         svc().repo.add_audit(entry)
     except Exception as exc:
-        log("ERROR", "Không ghi được nhật ký xem trước", doc_id=doc["id"], error=str(exc))
+        log("ERROR", "Không ghi được nhật ký truy cập tệp", action=action, doc_id=doc["id"], error=str(exc))
 
 
 def preview_headers(response, sandboxed_html: bool = False):
@@ -959,7 +965,7 @@ def preview(doc_id, version):
     except Exception as exc:
         log("ERROR", "Không đọc được tệp xem trước", doc_id=doc_id, version=version, error=str(exc))
         return Response("Không đọc được tệp từ kho lưu trữ.", 502, mimetype="text/plain")
-    record_preview(doc, meta)
+    record_file_access("preview", doc, meta)
     log("INFO", "Xem trước tệp chứng từ", doc_id=doc_id, version=version, kind=kind,
         actor=g.user["email"])
     if kind in ("pdf", "image"):
@@ -991,7 +997,15 @@ def notifications():
 @bp.get("/admin/audit")
 @auth.roles_required("admin", "accountant")
 def audit_log():
-    return render_template("audit.html", rows=svc().repo.list_audit())
+    """Lọc theo loại thao tác ở tầng dữ liệu để lượt xem/tải không đẩy thao tác xử lý ra khỏi 200 dòng."""
+    selected = request.args.get("action", "")
+    if selected == "process":
+        actions = wf.PROCESS_ACTIONS
+    elif selected in wf.ACTION_LABELS:
+        actions = (selected,)
+    else:
+        selected, actions = "", None
+    return render_template("audit.html", rows=svc().repo.list_audit(actions=actions), selected=selected)
 
 
 def _report_year(years: list[int], today: date) -> int:

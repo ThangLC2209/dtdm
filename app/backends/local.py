@@ -94,9 +94,12 @@ class LocalRepo:
             self._db["audit_log"].append(copy.deepcopy(audit))
             self._save()
 
-    def list_audit(self, doc_id: str | None = None, limit: int = 200) -> list[dict]:
+    def list_audit(self, doc_id: str | None = None, limit: int = 200,
+                   actions: tuple | None = None) -> list[dict]:
         with self._lock:
             rows = copy.deepcopy(self._db["audit_log"])
+        if actions:
+            rows = [r for r in rows if r["action"] in actions]
         if doc_id:
             rows = [r for r in rows if r["doc_id"] == doc_id]
             return sorted(rows, key=lambda r: r["at"])
