@@ -22,9 +22,9 @@
   - **Quét virus (tùy chọn, Azure):** chạy script với `-MalwareScan` để bật Microsoft Defender for Storage. Ứng dụng chỉ cho xem trước hoặc tải tệp khi Defender báo "No threats found"; tệp đang quét, có mã độc, không quét được hoặc không hỏi được kết quả đều bị chặn. Chi tiết và chi phí ở `docs/DEPLOY.md`.
 
 **Tra cứu và báo cáo**
-- Danh sách: tìm theo số, tiêu đề, người nộp; lọc theo trạng thái, loại, khoảng ngày, khoảng số tiền; sắp xếp; phân trang; **xuất Excel** đúng danh sách đang lọc.
+- Danh sách: tìm theo số, tiêu đề, người nộp; lọc theo trạng thái, loại, khoảng ngày, khoảng số tiền; sắp xếp; phân trang; **xuất Excel hoặc CSV** đúng danh sách đang lọc.
 - Tổng quan: số chứng từ và tổng tiền theo trạng thái, biểu đồ 6 tháng gần nhất, danh sách chứng từ chờ duyệt quá hạn (`OVERDUE_DAYS`, mặc định 3 ngày).
-- **Báo cáo năm** theo bộ phận và theo tháng (số chứng từ, tổng tiền, tiền đã duyệt, số theo từng trạng thái), xuất Excel. Dành cho quản trị viên và kế toán trưởng.
+- **Báo cáo năm** theo bộ phận và theo tháng (số chứng từ, tổng tiền, tiền đã duyệt, số theo từng trạng thái), xuất Excel hoặc CSV. Dành cho quản trị viên và kế toán trưởng.
 - Thông báo trong ứng dụng và nhật ký kiểm toán cho mọi thao tác.
 - **Thông báo qua email** tới đúng người cần xử lý (cùng nội dung với thông báo trong ứng dụng, kèm liên kết mở chứng từ). Bật khi cấu hình dịch vụ gửi email; mỗi sự kiện chỉ gửi một email dù bị giao lại.
 
@@ -66,6 +66,7 @@ app/
   preview.py                Kiểm tra gói DOCX/XLSX và chuyển sang HTML an toàn để xem trước (hàm thuần)
   scan.py                   Đổi kết quả quét mã độc của Defender for Storage thành quyết định cho xem hoặc chặn tệp (hàm thuần)
   xlsx.py                   Sinh tệp Excel không cần thư viện ngoài
+  csvexport.py              Sinh CSV UTF-8 có BOM cho Excel, vô hiệu hóa ô bắt đầu bằng = + - @ (CSV injection)
   backends/
     local.py                JSON + thư mục tệp (phát triển, test)
     azure.py                Azure SQL (lược đồ chuẩn hóa), Blob Storage, Service Bus
@@ -255,9 +256,7 @@ Theo thứ tự đề xuất:
 
 | Việc | Ghi chú |
 | --- | --- |
-| Xuất CSV | Hiện chỉ xuất Excel (danh sách chứng từ và báo cáo năm) |
 | Xem trước giữ nguyên bố cục DOCX, hiển thị định dạng và công thức XLSX | Hiện DOCX chỉ giữ nội dung và bảng, XLSX chỉ hiện giá trị. Bản gốc `.doc`, `.xls` chưa được nhận. Cần dịch vụ chuyển đổi riêng nếu muốn giống Word/Excel |
-| Hộp xác nhận trước khi hủy chứng từ | CSP chặn mã chạy trong trang, nên cần thêm một tệp JavaScript riêng trong `app/static/` |
 | Admin hủy chứng từ bị bỏ quên | Hiện chỉ người nộp hủy được; cho admin hủy là thay đổi quy tắc nghiệp vụ cần chốt trước |
 | Tùy chọn tắt email thông báo | Người dùng chưa tự tắt được; cần thêm cột cấu hình theo người dùng |
 | Lọc, phân trang, tổng hợp bằng SQL | Cần khi dữ liệu lớn |

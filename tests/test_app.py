@@ -241,6 +241,46 @@ def test_export_xlsx_matches_filters_and_permissions(app):
     assert Browser(app).get("/documents/export.xlsx").status_code == 302  # cần đăng nhập
 
 
+def test_export_csv_matches_filters_permissions_and_blocks_formulas(app):
+    an, binh = Browser(app, AN), Browser(app, BINH)
+    an.submit(title="Hóa đơn điện", amount="1.200.000")
+    an.submit(title="=1+1 hợp đồng bảo trì")
+    binh.submit(title="Chứng từ của Bình")
+    response = an.get("/documents/export.csv?q=điện")
+    assert response.status_code == 200 and response.mimetype == "text/csv"
+    assert "attachment" in response.headers["Content-Disposition"] and ".csv" in response.headers["Content-Disposition"]
+    assert response.data.startswith(b"\xef\xbb\xbf")
+    text = response.data.decode("utf-8-sig")
+    assert "Hóa đơn điện" in text and "1200000" in text
+    assert "bảo trì" not in text and "Chứng từ của Bình" not in text
+    everything = an.get("/documents/export.csv").data.decode("utf-8-sig")
+    assert "'=1+1 hợp đồng bảo trì" in everything and ",=1+1" not in everything  # công thức bị vô hiệu
+    assert "Chứng từ của Bình" not in everything                          # không xuất chứng từ không được xem
+    assert Browser(app).get("/documents/export.csv").status_code == 302   # cần đăng nhập
+    assert "Xuất CSV" in an.get("/documents").get_data(as_text=True)
+
+
+def test_report_csv_is_limited_to_admin_and_accountant(app):
+    Browser(app, AN).submit()
+    for email in (AN, CUONG):
+        assert Browser(app, email).get("/reports/export.csv").status_code == 403
+    response = Browser(app, ADMIN).get("/reports/export.csv")
+    assert response.status_code == 200 and response.mimetype == "text/csv"
+    assert "Bộ phận" in response.data.decode("utf-8-sig") and "Tổng" in response.data.decode("utf-8-sig")
+    assert "Xuất CSV" in Browser(app, ADMIN).get("/reports").get_data(as_text=True)
+
+
+def test_cancel_form_asks_for_confirmation_with_a_static_script(app):
+    an = Browser(app, AN)
+    doc_id = doc_id_of(an.submit())
+    an.post(f"/documents/{doc_id}/withdraw", {"comment": "Rút lại"})
+    page = an.get(f"/documents/{doc_id}").get_data(as_text=True)
+    code = app.extensions["svc"].repo.get_document(doc_id)["code"]
+    assert f'data-confirm="Hủy chứng từ {code}? Thao tác này không hoàn tác được."' in page
+    assert 'src="/static/confirm.js"' in page and "onsubmit" not in page   # CSP: không script nội tuyến
+    assert an.get("/static/confirm.js").status_code == 200
+
+
 def test_preview_streams_pdf_only_to_allowed_users(app):
     doc_id = doc_id_of(Browser(app, AN).submit())
     response = Browser(app, CUONG).get(f"/documents/{doc_id}/file/1/preview")

@@ -125,7 +125,8 @@
     <section class="card">
       <h2>Hủy chứng từ</h2>
       <p class="muted">Hủy khi không còn nộp lại nữa. Không hoàn tác được; chứng từ vẫn được lưu trong danh sách và nhật ký để đối chiếu.</p>
-      <form class="form" method="post" action="{{ url_for('main.cancel', doc_id=doc.id) }}">
+      <form class="form" method="post" action="{{ url_for('main.cancel', doc_id=doc.id) }}"
+            data-confirm="Hủy chứng từ {{ doc.code }}? Thao tác này không hoàn tác được.">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label><span>Lý do <span class="muted">(bắt buộc)</span></span>
           <textarea name="comment" rows="2" maxlength="500" required></textarea>

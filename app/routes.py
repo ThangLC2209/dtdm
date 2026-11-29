@@ -18,6 +18,7 @@ from werkzeug.utils import secure_filename
 from . import auth, preview as previews, reports, scan, worker
 from . import workflow as wf
 from .config import MIN_BOOTSTRAP_CODE_LENGTH
+from .csvexport import build_csv
 from .services import DEMO_PASSWORDS, log, now_iso, to_iso
 from .xlsx import build_xlsx
 
@@ -679,10 +680,8 @@ def list_documents():
                            last=(page - 1) * PAGE_SIZE + len(shown))
 
 
-@bp.get("/documents/export.xlsx")
-@auth.login_required
-def export_documents():
-    """Xuất đúng danh sách đang lọc (không phân trang) ra Excel."""
+def document_table() -> tuple[list[str], list[list]]:
+    """Bảng xuất của danh sách đang lọc (không phân trang), dùng chung cho Excel và CSV."""
     docs, _ = filtered_documents()
     headers = ["Số chứng từ", "Tiêu đề", "Loại", "Số tiền (đồng)", "Bộ phận", "Người nộp",
                "Email người nộp", "Trạng thái", "Ngày nộp", "Cập nhật", "Diễn giải"]
@@ -691,12 +690,35 @@ def export_documents():
              d["submitter_name"], d["submitter"], wf.STATUS_LABELS[d["status"]],
              to_text(d["created_at"]), to_text(d["updated_at"]), d.get("description", "")]
             for d in docs]
+    return headers, rows
+
+
+def csv_response(headers: list[str], rows: list[list], filename: str):
+    return send_file(io.BytesIO(build_csv(headers, rows)), as_attachment=True, download_name=filename,
+                     mimetype="text/csv")
+
+
+@bp.get("/documents/export.xlsx")
+@auth.login_required
+def export_documents():
+    """Xuất đúng danh sách đang lọc (không phân trang) ra Excel."""
+    headers, rows = document_table()
     data = build_xlsx(headers, rows, sheet_name="Chứng từ",
                       widths=[16, 40, 20, 16, 22, 24, 30, 26, 17, 17, 40])
     log("INFO", "Xuất danh sách chứng từ ra Excel", count=len(rows), actor=g.user["email"])
     stamp = utcnow().astimezone(VN_TZ).strftime("%Y%m%d-%H%M")
     return send_file(io.BytesIO(data), as_attachment=True, download_name=f"chung-tu-{stamp}.xlsx",
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+@bp.get("/documents/export.csv")
+@auth.login_required
+def export_documents_csv():
+    """Cùng dữ liệu và quyền xem với bản Excel, dạng CSV để nạp vào hệ thống khác."""
+    headers, rows = document_table()
+    log("INFO", "Xuất danh sách chứng từ ra CSV", count=len(rows), actor=g.user["email"])
+    stamp = utcnow().astimezone(VN_TZ).strftime("%Y%m%d-%H%M")
+    return csv_response(headers, rows, f"chung-tu-{stamp}.csv")
 
 
 @bp.get("/documents/new")
@@ -1058,9 +1080,8 @@ def report():
     return render_template("reports.html", summary=reports.summarize(docs, year), years=years)
 
 
-@bp.get("/reports/export.xlsx")
-@auth.roles_required("admin", "accountant")
-def export_report():
+def report_table() -> tuple[int, list[str], list[list]]:
+    """Năm đang xem cùng bảng xuất của báo cáo, dùng chung cho Excel và CSV."""
     docs = svc().repo.list_documents()
     today = utcnow().astimezone(VN_TZ).date()
     year = _report_year(reports.available_years(docs, today), today)
@@ -1076,11 +1097,27 @@ def export_report():
     rows = ([line("Bộ phận", r["department"], r) for r in summary["departments"]]
             + [line("Tháng", m["label"], m) for m in summary["months"]]
             + [line("Tổng", f"Năm {year}", summary["total"])])
+    return year, headers, rows
+
+
+@bp.get("/reports/export.xlsx")
+@auth.roles_required("admin", "accountant")
+def export_report():
+    year, headers, rows = report_table()
+    statuses = list(wf.STATUS_LABELS)
     data = build_xlsx(headers, rows, sheet_name=f"Báo cáo {year}",
                       widths=[10, 24, 12, 18, 18] + [16] * len(statuses))
     log("INFO", "Xuất báo cáo ra Excel", year=year, actor=g.user["email"])
     return send_file(io.BytesIO(data), as_attachment=True, download_name=f"bao-cao-{year}.xlsx",
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+@bp.get("/reports/export.csv")
+@auth.roles_required("admin", "accountant")
+def export_report_csv():
+    year, headers, rows = report_table()
+    log("INFO", "Xuất báo cáo ra CSV", year=year, actor=g.user["email"])
+    return csv_response(headers, rows, f"bao-cao-{year}.csv")
 
 
 @bp.route("/account/password", methods=["GET", "POST"])
