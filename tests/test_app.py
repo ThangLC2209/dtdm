@@ -1072,3 +1072,13 @@ def test_demo_mode_forgot_password_link_and_page(app):
     page = app.test_client()
     assert "/forgot-password" in page.get("/login").get_data(as_text=True)
     assert page.get("/forgot-password").status_code == 200
+
+
+def test_demo_mode_forgot_password_resets_demo_user(app):
+    sent = []
+    app.extensions["svc"].mailer = type("M", (), {"send": lambda self, to, sub, body: sent.append(body)})()
+    browser = Browser(app)
+    browser.post("/forgot-password", data={"email": "an.nguyen@example.com"})
+    path = re.search(r"http\S*(/reset-password/\S+)", sent[0]).group(1)
+    browser.post(path, data={"password": "MoiMoi1234", "confirm": "MoiMoi1234"})
+    assert browser.post("/login", data={"email": "an.nguyen@example.com", "password": "MoiMoi1234"}).status_code == 302

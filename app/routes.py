@@ -445,7 +445,8 @@ def forgot_password():
         if email:
             limits["forgot_email"].hit(email)
         user = svc().repo.get_user(email) if "@" in email else None
-        if user and user.get("password_hash") and auth.is_active(user):
+        # Người dùng mẫu của chế độ demo chưa có mật khẩu băm nhưng vẫn được đặt mật khẩu mới
+        if user and (user.get("password_hash") or current_app.config["AUTH_MODE"] == "demo") and auth.is_active(user):
             token = secrets.token_urlsafe(32)
             now = utcnow()
             minutes = current_app.config["RESET_TOKEN_MINUTES"]
