@@ -32,37 +32,18 @@
   <p class="auth-note">Tài khoản mới cần quản trị viên duyệt trước khi sử dụng.</p>
 
 {% else %}
-  <div class="auth-card-head">
-    <div>
-      <p class="eyebrow">MÔI TRƯỜNG TRÌNH DIỄN</p>
-      <h1>Chào mừng trở lại</h1>
-    </div>
-    <span class="pill pill-warn">Chế độ demo</span>
-  </div>
-  <p class="auth-lead">Nhập email và mật khẩu của một tài khoản mẫu để vào trang của người đó.</p>
+  <p class="eyebrow">ĐĂNG NHẬP HỆ THỐNG</p>
+  <h1>Chào mừng trở lại</h1>
+  <p class="auth-lead">Đăng nhập bằng email công việc và mật khẩu đã đăng ký.</p>
   <form class="form auth-form" method="post" action="{{ url_for('main.login') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label>Email công việc
-      <input type="email" name="email" value="{{ email }}" autocomplete="username" placeholder="an.nguyen@example.com" required autofocus>
+      <input type="email" name="email" value="{{ email }}" autocomplete="username" placeholder="ten@congty.vn" required autofocus>
     </label>
     <label>Mật khẩu
       <input type="password" name="password" autocomplete="current-password" required data-reveal>
     </label>
     <button class="btn btn-primary btn-block" type="submit">Đăng nhập</button>
   </form>
-  <section class="demo-accounts" aria-label="Tài khoản demo">
-    <h2>Tài khoản demo <small class="muted">· bấm để điền sẵn</small></h2>
-    <ul>
-      {% for a in demo_accounts %}
-      <li>
-        <button class="demo-account" type="button" data-demo-email="{{ a.email }}" data-demo-password="{{ a.password }}">
-          <span class="user-meta"><strong>{{ a.name }}</strong><small>{{ a.role }} · {{ a.department }}</small></span>
-          <span class="demo-cred"><span>{{ a.email }}</span><code>{{ a.password }}</code></span>
-        </button>
-      </li>
-      {% endfor %}
-    </ul>
-    <p class="auth-note">Mật khẩu giả, chỉ dùng để trình diễn trên máy cá nhân. Khi triển khai thật, hệ thống dùng email và mật khẩu hoặc tài khoản Microsoft của doanh nghiệp.</p>
-  </section>
 {% endif %}
 {% endblock %}

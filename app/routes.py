@@ -309,13 +309,7 @@ def demo_login():
             session.clear()
             session["email"] = user["email"]
             return redirect(url_for("main.dashboard"))
-    order = list(wf.ROLES)
-    people = sorted(svc().repo.list_users(), key=lambda u: (order.index(u["role"]), u["email"]))
-    accounts = [{"name": u["name"], "role": wf.ROLES[u["role"]], "department": u["department"],
-                 "email": u["email"], "password": DEMO_PASSWORDS[u["email"]]}
-                for u in people if u["email"] in DEMO_PASSWORDS]
-    return render_template("login.html", entra=False, demo=True, users=[], email=email,
-                           demo_accounts=accounts)
+    return render_template("login.html", entra=False, demo=True, users=[], email=email)
 
 
 def password_login():

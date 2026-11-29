@@ -90,7 +90,7 @@ python scripts/seed_demo.py
 python main.py
 ```
 
-Mở http://127.0.0.1:8080. Chế độ mặc định là `demo`: dữ liệu lưu JSON trong `data/`. Trang đăng nhập có cùng bố cục với chế độ mật khẩu: **nhập email và mật khẩu giả của một người dùng mẫu thì vào trang của người đó** (bảng bên dưới; bấm một tài khoản trong danh sách trên trang để điền sẵn). Chỉ dùng để phát triển và trình diễn, không dùng với dữ liệu thật.
+Mở http://127.0.0.1:8080. Chế độ mặc định là `demo`: dữ liệu lưu JSON trong `data/`. Trang đăng nhập có cùng bố cục với chế độ mật khẩu: **nhập email và mật khẩu giả của một người dùng mẫu thì vào trang của người đó** (bảng bên dưới; trang đăng nhập không liệt kê tài khoản hay mật khẩu). Chỉ dùng để phát triển và trình diễn, không dùng với dữ liệu thật.
 
 ### Thử chế độ đăng nhập bằng mật khẩu
 

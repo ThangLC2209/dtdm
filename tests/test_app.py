@@ -1039,13 +1039,12 @@ def test_demo_login_rejects_wrong_credentials(app, email, password):
     assert browser.get("/").status_code == 302  # vẫn phải đăng nhập
 
 
-def test_demo_login_page_uses_the_email_password_form_and_lists_demo_accounts(app):
+def test_demo_login_page_is_a_plain_email_password_form_without_listing_accounts(app):
     page = Browser(app).get("/login").get_data(as_text=True)
     assert 'name="email"' in page and 'name="password"' in page and "data-reveal" in page
-    assert "Chế độ demo" in page and "Tài khoản demo" in page
     for email, password in DEMO_PASSWORDS.items():
-        assert f'data-demo-email="{email}"' in page and f'data-demo-password="{password}"' in page
-    assert "user-card" not in page  # không còn bảng chọn tài khoản không cần mật khẩu
+        assert email not in page and password not in page  # trang đăng nhập không lộ tài khoản hay mật khẩu
+    assert "user-card" not in page and "data-demo" not in page
     assert not re.search(r"<script(?![^>]*\bsrc=)", page) and "onclick=" not in page  # CSP: không script nội tuyến
 
 
