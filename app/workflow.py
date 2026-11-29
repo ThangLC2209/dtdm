@@ -13,6 +13,7 @@ PENDING_L2 = "PENDING_L2"
 APPROVED = "APPROVED"
 REJECTED = "REJECTED"
 WITHDRAWN = "WITHDRAWN"
+CANCELLED = "CANCELLED"
 
 STATUS_LABELS = {
     PENDING_L1: "Chờ trưởng bộ phận duyệt",
@@ -20,6 +21,7 @@ STATUS_LABELS = {
     APPROVED: "Đã duyệt",
     REJECTED: "Bị từ chối",
     WITHDRAWN: "Đã rút lại",
+    CANCELLED: "Đã hủy",
 }
 
 ROLES = {
@@ -46,6 +48,7 @@ ACTION_LABELS = {
     "reject": "Từ chối",
     "resubmit": "Nộp lại",
     "withdraw": "Rút lại",
+    "cancel": "Hủy",
 }
 
 
@@ -85,6 +88,11 @@ def can_resubmit(user: dict, doc: dict) -> bool:
 def can_withdraw(user: dict, doc: dict) -> bool:
     """Chỉ người nộp được rút lại, và chỉ khi chứng từ còn đang chờ duyệt."""
     return doc["status"] in (PENDING_L1, PENDING_L2) and doc["submitter"] == user["email"]
+
+
+def can_cancel(user: dict, doc: dict) -> bool:
+    """Người nộp hủy hẳn chứng từ bị từ chối hoặc đã rút lại mà không định nộp lại nữa."""
+    return doc["status"] in (REJECTED, WITHDRAWN) and doc["submitter"] == user["email"]
 
 
 def _audit(doc: dict, user: dict, action: str, from_status: str | None, to_status: str,
@@ -184,6 +192,28 @@ def withdraw(doc: dict, user: dict, reason: str, now: str) -> tuple[dict, dict, 
     return (
         updates,
         _audit(doc, user, "withdraw", current, WITHDRAWN, reason, now),
+        event,
+    )
+
+
+def cancel(doc: dict, user: dict, reason: str, now: str) -> tuple[dict, dict, dict]:
+    """Hủy hẳn chứng từ: trạng thái cuối, không nộp lại được. Trả về (cập nhật, nhật ký, sự kiện).
+
+    Chứng từ không bị xóa: vẫn nằm trong danh sách và nhật ký để đối chiếu và kiểm toán.
+    Không ai đang chờ xử lý (chứng từ đã bị từ chối hoặc rút lại) nên không có người nhận thông báo.
+    """
+    if not can_cancel(user, doc):
+        raise WorkflowError("Chỉ người nộp được hủy chứng từ đã bị từ chối hoặc đã rút lại.")
+    reason = (reason or "").strip()
+    if not reason:
+        raise WorkflowError("Cần nêu lý do khi hủy chứng từ.")
+    current = doc["status"]
+    updates = {"status": CANCELLED, "updated_at": now}
+    event = _event("document.cancelled", doc, user, CANCELLED, reason, now)
+    event["from_status"] = current
+    return (
+        updates,
+        _audit(doc, user, "cancel", current, CANCELLED, reason, now),
         event,
     )
 

@@ -86,6 +86,20 @@
     </section>
     {% endif %}
 
+    {% if can_cancel %}
+    <section class="card">
+      <h2>Hủy chứng từ</h2>
+      <p class="muted">Hủy khi không còn nộp lại nữa. Không hoàn tác được; chứng từ vẫn được lưu trong danh sách và nhật ký để đối chiếu.</p>
+      <form class="form" method="post" action="{{ url_for('main.cancel', doc_id=doc.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label><span>Lý do <span class="muted">(bắt buộc)</span></span>
+          <textarea name="comment" rows="2" maxlength="500" required></textarea>
+        </label>
+        <div class="actions"><button class="btn btn-danger" type="submit">Hủy chứng từ</button></div>
+      </form>
+    </section>
+    {% endif %}
+
     <section class="card">
       <h2>Thông tin</h2>
       <dl class="facts">

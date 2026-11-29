@@ -126,3 +126,42 @@ def test_withdrawn_document_cannot_be_decided_but_can_be_resubmitted():
     updates, audit, _ = wf.resubmit(doc, AN, {"filename": "v2.pdf"}, "Đã sửa", NOW)
     assert updates["status"] == wf.PENDING_L1 and audit["from_status"] == wf.WITHDRAWN
     assert not wf.can_resubmit(CUONG, doc)  # chỉ người nộp
+
+
+# ---------------------------------------------------------------------------- hủy
+@pytest.mark.parametrize("status", [wf.REJECTED, wf.WITHDRAWN])
+def test_submitter_can_cancel_a_closed_document_with_a_reason(status):
+    updates, audit, event = wf.cancel(make_doc(status=status), AN, " Không nộp lại nữa ", NOW)
+    assert updates == {"status": wf.CANCELLED, "updated_at": NOW}
+    assert audit["action"] == "cancel" and audit["from_status"] == status
+    assert audit["to_status"] == wf.CANCELLED and audit["comment"] == "Không nộp lại nữa"
+    assert event["type"] == "document.cancelled" and event["from_status"] == status
+
+
+@pytest.mark.parametrize("reason", ["", "   ", None])
+def test_cancel_requires_a_reason(reason):
+    with pytest.raises(wf.WorkflowError, match="lý do"):
+        wf.cancel(make_doc(status=wf.REJECTED), AN, reason, NOW)
+
+
+@pytest.mark.parametrize("actor", [CUONG, HOA, ADMIN, DUNG])
+def test_only_the_submitter_can_cancel(actor):
+    with pytest.raises(wf.WorkflowError):
+        wf.cancel(make_doc(status=wf.REJECTED), actor, "Lý do", NOW)
+
+
+@pytest.mark.parametrize("status", [wf.PENDING_L1, wf.PENDING_L2, wf.APPROVED, wf.CANCELLED])
+def test_only_rejected_or_withdrawn_documents_can_be_cancelled(status):
+    # Đang chờ duyệt phải rút lại trước; đã duyệt và đã hủy là trạng thái cuối
+    assert not wf.can_cancel(AN, make_doc(status=status))
+    with pytest.raises(wf.WorkflowError):
+        wf.cancel(make_doc(status=status), AN, "Lý do", NOW)
+
+
+def test_cancelled_document_is_final():
+    doc = make_doc(status=wf.CANCELLED)
+    assert not wf.can_decide(CUONG, doc) and not wf.can_decide(HOA, doc)
+    assert not wf.can_resubmit(AN, doc) and not wf.can_withdraw(AN, doc)
+    with pytest.raises(wf.WorkflowError):
+        wf.resubmit(doc, AN, {"filename": "v2.pdf"}, "", NOW)
+    assert wf.can_view(AN, doc) and wf.can_view(ADMIN, doc)  # vẫn xem được để đối chiếu

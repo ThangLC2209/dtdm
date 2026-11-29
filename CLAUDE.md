@@ -31,7 +31,7 @@ Triển khai: `deploy/azure-deploy.ps1` (PowerShell, cần `az login`), hướng
 
 **Một giao diện repository, ba backend.** `services.build_services(config)` chọn theo `BACKEND` và trả `Services(repo, storage, publisher)`: `backends/local.py` (JSON + thư mục tệp), `backends/azure.py` (Azure SQL, Blob, Service Bus), `backends/gcp.py` (bản cũ). Mọi repository nhận và trả về **cùng dạng dict** (ví dụ chứng từ có `versions` và `approvals` lồng bên trong, thời gian là chuỗi ISO UTC dạng `2026-11-16T03:00:00.000Z`). Routes, workflow và worker không biết backend nào đang chạy. Thêm phương thức repository thì phải thêm cho cả `LocalRepo` và `AzureSQLRepo`.
 
-**Luồng đổi trạng thái chứng từ** (nộp, duyệt, từ chối, rút lại, nộp lại):
+**Luồng đổi trạng thái chứng từ** (nộp, duyệt, từ chối, rút lại, nộp lại, hủy):
 1. `workflow.py` chứa hàm thuần, trả về `(updates, audit, event)` và ném `WorkflowError` khi sai quy tắc. Không đọc ghi dữ liệu.
 2. Route bọc hàm workflow trong closure `change(doc)` trả `(updates, audit)` rồi gọi `repo.transition(doc_id, change)`. Repository đọc chứng từ có khóa dòng, gọi closure, ghi cập nhật và nhật ký trong cùng transaction. Sự kiện được giữ qua `events[:] = [event]` vì transaction có thể chạy lại.
 3. Sau khi commit, route gọi `publish(event)`. Lỗi phát sự kiện chỉ ghi log, không làm hỏng thao tác đã lưu.
@@ -45,11 +45,11 @@ Triển khai: `deploy/azure-deploy.ps1` (PowerShell, cần `az login`), hướng
 - `before_request` gắn `g.user` và kiểm tra CSRF cho mọi POST (`session["csrf"]` so với trường form `csrf_token`), trừ `PUBLIC_ENDPOINTS`.
 - Đăng ký email quản trị cần `ADMIN_BOOTSTRAP_CODE`. Giới hạn thử sai (`throttle.py`, lưu trong `app.extensions["throttles"]`) nằm trong bộ nhớ từng tiến trình.
 - Quên mật khẩu (`/forgot-password`, `/reset-password/<token>`) chỉ bật ở chế độ `password` khi có mailer. Token lưu dạng băm SHA-256 qua `repo.create_password_reset`/`consume_password_reset` (dùng một lần). Liên kết trong email dựng từ `PUBLIC_BASE_URL`, không từ header `Host`; trên cloud cấu hình thiếu giá trị này bị chặn khởi động.
-- Quyền xem và duyệt luôn kiểm tra phía máy chủ bằng `wf.can_view`, `wf.can_decide`, `wf.can_withdraw`, `wf.can_resubmit`.
+- Quyền xem và duyệt luôn kiểm tra phía máy chủ bằng `wf.can_view`, `wf.can_decide`, `wf.can_withdraw`, `wf.can_resubmit`, `wf.can_cancel`.
 
 ## Khi thêm trạng thái hoặc hành động mới
 
-Cập nhật `STATUS_LABELS`/`ACTION_LABELS` trong `workflow.py`, thêm nhánh người nhận và nội dung trong `worker.py`, thêm class `status-<mã viết thường>` và `stat-<mã>` trong `app/static/style.css`, và kiểm tra số cột lưới `.stats` (dashboard hiển thị một ô cho mỗi trạng thái).
+Cập nhật `STATUS_LABELS`/`ACTION_LABELS` trong `workflow.py`, thêm nhánh người nhận và nội dung trong `worker.py`, thêm class `status-<mã viết thường>` và `stat-<mã>` trong `app/static/style.css`, và kiểm tra số cột lưới `.stats` (dashboard hiển thị một ô cho mỗi trạng thái, hiện 4 cột). Thêm tiêu đề cột ngắn cho trạng thái mới trong `short_status` của `app/templates/reports.html` (thiếu thì bảng dùng tên đầy đủ và tràn ngang). Nhớ thêm `can_<hành động>` vào quyền kiểm tra phía máy chủ.
 
 ## Test
 

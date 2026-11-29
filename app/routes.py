@@ -721,6 +721,7 @@ def document_detail(doc_id):
                            can_decide=wf.can_decide(g.user, doc),
                            can_resubmit=wf.can_resubmit(g.user, doc),
                            can_withdraw=wf.can_withdraw(g.user, doc),
+                           can_cancel=wf.can_cancel(g.user, doc),
                            current=current, previewable=current["content_type"] in PREVIEW_TYPES,
                            waiting=waiting_days(doc, utcnow()) if doc["status"] in PENDING else None)
 
@@ -804,6 +805,31 @@ def withdraw(doc_id):
     publish(events[0])
     log("INFO", "Đã rút lại chứng từ", doc_id=doc_id, actor=g.user["email"])
     flash(f"Đã rút lại chứng từ {doc['code']}. Bạn có thể sửa và nộp lại.", "success")
+    return redirect(url_for("main.document_detail", doc_id=doc_id))
+
+
+@bp.post("/documents/<doc_id>/cancel")
+@auth.login_required
+def cancel(doc_id):
+    """Người nộp hủy hẳn chứng từ đã bị từ chối hoặc đã rút lại (cần lý do, không hoàn tác được)."""
+    get_viewable_document(doc_id)
+    reason = request.form.get("comment", "")[:500]
+    now = now_iso()
+    events = []
+
+    def change(current):
+        updates, audit, event = wf.cancel(current, g.user, reason, now)
+        events[:] = [event]  # transaction có thể chạy lại: chỉ giữ sự kiện của lần cuối
+        return updates, audit
+
+    try:
+        doc = svc().repo.transition(doc_id, change)
+    except wf.WorkflowError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("main.document_detail", doc_id=doc_id))
+    publish(events[0])
+    log("INFO", "Đã hủy chứng từ", doc_id=doc_id, actor=g.user["email"])
+    flash(f"Đã hủy chứng từ {doc['code']}. Chứng từ vẫn được lưu để đối chiếu.", "success")
     return redirect(url_for("main.document_detail", doc_id=doc_id))
 
 

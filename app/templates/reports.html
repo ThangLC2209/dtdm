@@ -21,13 +21,16 @@
   <div class="stat stat-approved"><span>Tiền đã duyệt</span><strong>{{ summary.total.approved_amount|money }}</strong></div>
 </section>
 
+{# Tiêu đề cột ngắn để bảng vừa màn hình; trạng thái mới chưa có ở đây sẽ dùng tên đầy đủ #}
+{% set short_status = {"PENDING_L1": "Chờ cấp 1", "PENDING_L2": "Chờ cấp 2", "APPROVED": "Đã duyệt",
+                       "REJECTED": "Từ chối", "WITHDRAWN": "Rút lại", "CANCELLED": "Đã hủy"} %}
 {% macro table(rows, first_header, key) %}
 <div class="table-wrap">
 <table class="table">
   <thead>
     <tr>
       <th>{{ first_header }}</th><th class="num">Số chứng từ</th><th class="num">Tổng tiền</th><th class="num">Tiền đã duyệt</th>
-      {% for status, label in STATUS_LABELS.items() %}<th class="num">{{ label }}</th>{% endfor %}
+      {% for status, label in STATUS_LABELS.items() %}<th class="num" title="{{ label }}">{{ short_status.get(status, label) }}</th>{% endfor %}
     </tr>
   </thead>
   <tbody>

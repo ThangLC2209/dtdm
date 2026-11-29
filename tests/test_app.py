@@ -560,6 +560,68 @@ def test_decided_documents_cannot_be_withdrawn(app, repo):
     assert repo.get_document(doc_id)["status"] == wf.APPROVED
 
 
+# --------------------------------------------------------------------------- hủy chứng từ
+def reject_document(app, submitter=AN):
+    doc_id = doc_id_of(Browser(app, submitter).submit())
+    Browser(app, CUONG).post(f"/documents/{doc_id}/decision",
+                             {"action": "reject", "comment": "Thiếu hóa đơn gốc"})
+    return doc_id
+
+
+def test_submitter_cancels_a_rejected_document_and_it_stays_on_record(app, repo):
+    doc_id = reject_document(app)
+    an = Browser(app, AN)
+    assert "Hủy chứng từ" in an.get(f"/documents/{doc_id}").get_data(as_text=True)
+    an.post(f"/documents/{doc_id}/cancel", {"comment": "Không cần nữa"})
+    doc = repo.get_document(doc_id)
+    assert doc["status"] == wf.CANCELLED  # không bị xóa
+    assert [h["action"] for h in repo.list_audit(doc_id)] == ["submit", "reject", "cancel"]
+    assert repo.list_audit(doc_id)[-1]["comment"] == "Không cần nữa"
+    page = an.get(f"/documents/{doc_id}").get_data(as_text=True)
+    assert "Đã hủy" in page and "Hủy chứng từ" not in page and "Nộp lại" not in page
+    assert doc_id in [d["id"] for d in repo.list_documents(submitter=AN)]
+    assert "Đã hủy" in an.get("/").get_data(as_text=True)  # thẻ trạng thái trên tổng quan
+
+
+def test_cancelled_document_cannot_be_resubmitted_or_decided(app, repo):
+    doc_id = reject_document(app)
+    an = Browser(app, AN)
+    an.post(f"/documents/{doc_id}/cancel", {"comment": "Không cần nữa"})
+    an.post(f"/documents/{doc_id}/resubmit",
+            {"comment": "Thử lại", "file": (io.BytesIO(PDF + b"v2"), "v2.pdf")})
+    Browser(app, CUONG).post(f"/documents/{doc_id}/decision", {"action": "approve"})
+    doc = repo.get_document(doc_id)
+    assert doc["status"] == wf.CANCELLED and len(doc["versions"]) == 1
+
+
+def test_cancel_needs_a_reason_and_the_submitter(app, repo):
+    doc_id = reject_document(app)
+    an = Browser(app, AN)
+    an.post(f"/documents/{doc_id}/cancel", {"comment": "  "})
+    assert repo.get_document(doc_id)["status"] == wf.REJECTED  # thiếu lý do
+    for other in (CUONG, HOA, ADMIN):
+        Browser(app, other).post(f"/documents/{doc_id}/cancel", {"comment": "Hủy hộ"})
+    assert repo.get_document(doc_id)["status"] == wf.REJECTED  # không phải người nộp
+    assert "Hủy chứng từ" not in Browser(app, CUONG).get(f"/documents/{doc_id}").get_data(as_text=True)
+
+
+def test_pending_document_must_be_withdrawn_before_it_can_be_cancelled(app, repo):
+    doc_id = doc_id_of(Browser(app, AN).submit())
+    an = Browser(app, AN)
+    an.post(f"/documents/{doc_id}/cancel", {"comment": "Hủy luôn"})
+    assert repo.get_document(doc_id)["status"] == wf.PENDING_L1
+    an.post(f"/documents/{doc_id}/withdraw", {})
+    an.post(f"/documents/{doc_id}/cancel", {"comment": "Không nộp lại"})
+    assert repo.get_document(doc_id)["status"] == wf.CANCELLED
+
+
+def test_cancelling_sends_no_notification(app, repo):
+    doc_id = reject_document(app)
+    before = [len(repo.list_notifications(e)) for e in (AN, CUONG, HOA, ADMIN)]
+    Browser(app, AN).post(f"/documents/{doc_id}/cancel", {"comment": "Không cần nữa"})
+    assert [len(repo.list_notifications(e)) for e in (AN, CUONG, HOA, ADMIN)] == before
+
+
 # --------------------------------------------------------------------------- báo cáo
 def test_reports_are_limited_to_admin_and_accountant(app):
     Browser(app, AN).submit(amount="7.000.000")

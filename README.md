@@ -11,6 +11,7 @@
 - Duyệt hai cấp theo vai trò và hạn mức: trưởng bộ phận duyệt cấp 1, chứng từ từ `LEVEL2_THRESHOLD` (mặc định 20.000.000 đồng) trở lên cần kế toán trưởng duyệt cấp 2. Không ai tự duyệt chứng từ của mình; từ chối phải có lý do.
 - **Rút lại** chứng từ đang chờ duyệt (chỉ người nộp). Người đang được giao duyệt nhận thông báo.
 - **Nộp lại** phiên bản tệp mới sau khi bị từ chối hoặc đã rút lại; quy trình duyệt bắt đầu lại.
+- **Hủy** chứng từ bị từ chối hoặc đã rút lại khi không nộp lại nữa (chỉ người nộp, bắt buộc nêu lý do, không hoàn tác). Chứng từ **không bị xóa**: vẫn nằm trong danh sách, báo cáo và nhật ký để đối chiếu. Chứng từ đang chờ duyệt phải rút lại trước rồi mới hủy được; chứng từ đã duyệt không rút và không hủy được.
 - Xem trước PDF và ảnh ngay trong trang chi tiết; tải được mọi phiên bản cũ.
 
 **Tra cứu và báo cáo**
@@ -31,12 +32,12 @@
 
 | Vai trò | Làm được |
 | --- | --- |
-| Nhân viên (`employee`) | Nộp, xem, rút lại và nộp lại chứng từ của mình |
+| Nhân viên (`employee`) | Nộp, xem, rút lại, nộp lại và hủy chứng từ của mình |
 | Trưởng bộ phận (`manager`) | Như nhân viên; xem và duyệt cấp 1 chứng từ cùng bộ phận. Chứng từ do trưởng bộ phận tự nộp đi thẳng tới cấp 2 |
 | Kế toán trưởng (`accountant`) | Xem mọi chứng từ, duyệt cấp 2, xem nhật ký và báo cáo |
 | Quản trị (`admin`) | Xem mọi chứng từ, nhật ký, báo cáo; quản lý người dùng. Không có quyền duyệt |
 
-Trạng thái chứng từ: `PENDING_L1` (chờ trưởng bộ phận), `PENDING_L2` (chờ kế toán trưởng), `APPROVED`, `REJECTED`, `WITHDRAWN` (đã rút lại).
+Trạng thái chứng từ: `PENDING_L1` (chờ trưởng bộ phận), `PENDING_L2` (chờ kế toán trưởng), `APPROVED`, `REJECTED`, `WITHDRAWN` (đã rút lại), `CANCELLED` (đã hủy, trạng thái cuối).
 
 ## Cấu trúc mã nguồn
 
@@ -137,7 +138,7 @@ Sau khi chạy xong:
 
 Mặc định dùng `AUTH_MODE=password`. Để dùng Microsoft Entra ID: thêm `-AuthMode entra -EntraClientId <client-id> -EntraClientSecret (Read-Host -AsSecureString)`, rồi thêm Redirect URI script in ra (`https://<địa-chỉ>/auth/callback`) vào App registration dạng single-tenant.
 
-Khi cập nhật phiên bản mới, chạy lại đúng lệnh trên. Ứng dụng tự tạo bảng mới và **tự nâng cấp ràng buộc CHECK** trên Azure SQL khi code thêm trạng thái hoặc hành động mới (ví dụ `WITHDRAWN`), nên không cần sửa database bằng tay.
+Khi cập nhật phiên bản mới, chạy lại đúng lệnh trên. Ứng dụng tự tạo bảng mới và **tự nâng cấp ràng buộc CHECK** trên Azure SQL khi code thêm trạng thái hoặc hành động mới (ví dụ `WITHDRAWN`, `CANCELLED`), nên không cần sửa database bằng tay.
 
 ### Biến cấu hình
 

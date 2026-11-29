@@ -135,6 +135,7 @@ small { font-size: 12.5px; }
 .status-approved { background: var(--green-tint); color: var(--green); }
 .status-rejected { background: var(--red-tint); color: var(--red); }
 .status-withdrawn { background: var(--bg); color: var(--muted); }
+.status-cancelled { background: var(--bg); color: var(--muted); text-decoration: line-through; }
 
 .flash { padding: 11px 16px; border-radius: 8px; margin-bottom: 16px; font-weight: 600; }
 .flash-success { background: var(--green-tint); color: var(--green); }
@@ -142,7 +143,7 @@ small { font-size: 12.5px; }
 .empty { color: var(--muted); margin: 4px 0; }
 
 /* ---------- số liệu tổng quan ---------- */
-.stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
 .stats.stats-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .stat {
   display: grid; gap: 4px; padding: 14px 16px; background: var(--surface);
@@ -157,6 +158,7 @@ small { font-size: 12.5px; }
 .stat-approved { border-left-color: #2a9353; }
 .stat-rejected { border-left-color: var(--red); }
 .stat-withdrawn { border-left-color: var(--line-strong); }
+.stat-cancelled { border-left-color: var(--line-strong); }
 
 .dash-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 18px; align-items: stretch; }
 .dash-grid > .card { margin-bottom: 18px; }

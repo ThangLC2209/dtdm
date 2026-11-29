@@ -450,3 +450,18 @@ def test_withdrawn_from_level_2_notifies_accountants(repo):
     [note] = repo.list_notifications("ketoan@congty.vn")
     assert "rút lại" in note["message"]
     assert repo.list_notifications(SEP["email"]) == []  # trưởng bộ phận không còn liên quan
+
+
+def test_cancelled_event_notifies_nobody_and_is_stored_in_sql(repo):
+    make_doc(repo)
+    repo.upsert_user({"email": "ketoan@congty.vn", "name": "Kế Toán", "role": "accountant",
+                      "department": "Tài chính - Kế toán"})
+    doc = repo.get_document("d1")
+    doc["status"] = wf.REJECTED
+    _, audit, event = wf.cancel(doc, AN, "Không nộp lại", T1)
+    updated = repo.transition("d1", lambda current: (
+        {"status": wf.CANCELLED, "updated_at": T1}, audit))  # ràng buộc CHECK phải nhận giá trị mới
+    assert updated["status"] == wf.CANCELLED
+    assert repo.list_audit("d1")[-1]["action"] == "cancel"
+    assert worker.handle_event(repo, event) == 0
+    assert repo.list_notifications(AN["email"]) == [] and repo.list_notifications(SEP["email"]) == []

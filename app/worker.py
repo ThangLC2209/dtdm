@@ -14,6 +14,7 @@ SUBJECTS = {
     "document.approved": "{code}: đã được duyệt",
     "document.rejected": "{code}: bị từ chối",
     "document.withdrawn": "{code}: đã được rút lại",
+    "document.cancelled": "{code}: đã được hủy",
 }
 
 
@@ -30,6 +31,8 @@ def recipients(users: list[dict], event: dict) -> list[str]:
         if previous == wf.PENDING_L2:
             return [u["email"] for u in users if u["role"] == "accountant" and u["email"] != submitter]
         return []
+    if status == wf.CANCELLED:
+        return []  # chỉ người nộp tự hủy chứng từ đã đóng: không ai đang chờ xử lý
     if status == wf.PENDING_L1:
         return [u["email"] for u in users
                 if u["role"] == "manager" and u["department"] == event["department"]
@@ -58,6 +61,8 @@ def message_for(event: dict, to: str) -> str:
     if kind == "document.withdrawn":
         reason = f" Lý do: {event['comment']}" if event.get("comment") else ""
         return f"{actor} đã rút lại chứng từ {code} - {title}. Bạn không cần duyệt nữa.{reason}"
+    if kind == "document.cancelled":
+        return f"{actor} đã hủy chứng từ {code} - {title}. Lý do: {event['comment']}"
     if kind == "document.rejected":
         return f"Chứng từ {code} - {title} bị {actor} từ chối. Lý do: {event['comment']}"
     return f"Chứng từ {code} có cập nhật mới."
