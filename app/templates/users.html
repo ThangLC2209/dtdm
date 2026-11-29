@@ -23,8 +23,9 @@
           </select>
         </td>
         <td>
-          <select name="department" form="pending-{{ loop.index }}" aria-label="Bộ phận của {{ u.email }}">
-            {% for d in DEPARTMENTS %}<option {% if d == u.department %}selected{% endif %}>{{ d }}</option>{% endfor %}
+          <select name="department" form="pending-{{ loop.index }}" aria-label="Bộ phận của {{ u.email }}" required>
+            <option value="" selected disabled>Chọn bộ phận…</option>
+            {% for d in DEPARTMENTS %}<option>{{ d }}</option>{% endfor %}
           </select>
         </td>
         <td class="row-actions">
@@ -33,7 +34,7 @@
             <input type="hidden" name="email" value="{{ u.email }}">
             <input type="hidden" name="name" value="{{ u.name }}">
             <button class="btn btn-primary" type="submit" name="action" value="approve">Duyệt</button>
-            <button class="btn btn-danger" type="submit" name="action" value="lock">Từ chối</button>
+            <button class="btn btn-danger" type="submit" name="action" value="lock" formnovalidate>Từ chối</button>
           </form>
         </td>
       </tr>
