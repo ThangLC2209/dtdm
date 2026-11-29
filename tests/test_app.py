@@ -1123,6 +1123,21 @@ def test_demo_mode_admin_sees_pending_registration_and_approves(app):
     assert guest.post("/login", {"email": "moi@congty.vn", "password": "Matkhau123"}).status_code == 302
 
 
+def test_demo_mode_locked_account_is_signed_out_and_cannot_log_in(app):
+    """Nút Khóa có ở chế độ demo thì phải có tác dụng: mất quyền ngay và không đăng nhập lại được."""
+    an = Browser(app, AN)
+    assert an.get("/").status_code == 200
+    admin = Browser(app, "admin@example.com")
+    admin.post("/admin/users", {"email": AN, "action": "lock"})
+    assert an.get("/").status_code == 302  # phiên đang mở mất quyền ở request kế tiếp
+    blocked = Browser(app).post("/login", {"email": AN, "password": DEMO_PASSWORDS[AN]})
+    assert blocked.status_code == 200 and "Tài khoản đã bị khóa" in blocked.get_data(as_text=True)
+    # Form mở khóa trên trang gửi kèm vai trò và bộ phận hiện tại của người dùng
+    admin.post("/admin/users", {"email": AN, "name": "Nguyễn Văn An", "role": "employee",
+                                "department": "Kinh doanh", "action": "unlock"})
+    assert Browser(app).post("/login", {"email": AN, "password": DEMO_PASSWORDS[AN]}).status_code == 302
+
+
 def test_registration_adds_bell_notification_for_admins_without_document(pw_app):
     assert register(Browser(pw_app), BOSS).status_code == 302
     assert register(Browser(pw_app), "moi@congty.vn").status_code == 302   # không cần bật email

@@ -311,6 +311,8 @@ def demo_login():
             flash("Email hoặc mật khẩu không đúng.", "error")
         elif user.get("status") == auth.PENDING:
             flash("Tài khoản đang chờ quản trị viên duyệt. Vui lòng thử lại sau.", "error")
+        elif not auth.is_active(user):
+            flash("Tài khoản đã bị khóa. Hãy liên hệ quản trị viên.", "error")
         else:
             session.clear()
             session["email"] = user["email"]

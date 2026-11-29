@@ -70,7 +70,7 @@ def resolve_user(app, repo) -> dict | None:
         return user
     email = session.get("email")
     user = repo.get_user(email) if email else None
-    if app.config["AUTH_MODE"] == "password" and not is_active(user):
+    if app.config["AUTH_MODE"] in ("password", "demo") and not is_active(user):
         # Tài khoản bị khóa sau khi đăng nhập sẽ mất quyền ngay ở request kế tiếp
         return None
     return user
