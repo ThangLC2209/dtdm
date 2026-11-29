@@ -718,6 +718,11 @@ def create_document():
             raise ValueError("Hãy chọn loại chứng từ.")
         amount = parse_amount(form.get("amount", ""))
         description = form.get("description", "").strip()[:1000]
+        # Kiểm tra trước khi lưu tệp: không nhận chứng từ mà không ai duyệt được
+        problem = wf.missing_approver(g.user, amount, svc().repo.list_users(),
+                                      current_app.config["LEVEL2_THRESHOLD"])
+        if problem:
+            raise ValueError(problem)
         file_meta = read_upload(doc_id)
     except ValueError as exc:
         flash(str(exc), "error")
@@ -806,6 +811,12 @@ def resubmit(doc_id):
     doc = get_viewable_document(doc_id)
     if not wf.can_resubmit(g.user, doc):
         abort(403)
+    # Nộp lại bắt đầu quy trình duyệt từ đầu nên cũng phải có người duyệt ở mọi bước
+    problem = wf.missing_approver(g.user, doc["amount"], svc().repo.list_users(),
+                                  current_app.config["LEVEL2_THRESHOLD"])
+    if problem:
+        flash(problem, "error")
+        return redirect(url_for("main.document_detail", doc_id=doc_id))
     try:
         file_meta = read_upload(doc_id)
     except ValueError as exc:

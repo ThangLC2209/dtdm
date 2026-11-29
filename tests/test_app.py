@@ -1123,6 +1123,27 @@ def test_demo_mode_admin_sees_pending_registration_and_approves(app):
     assert guest.post("/login", {"email": "moi@congty.vn", "password": "Matkhau123"}).status_code == 302
 
 
+def test_submission_is_refused_when_no_one_could_approve_it(app, repo):
+    """Không nhận chứng từ sẽ bị treo: thiếu trưởng bộ phận hoặc thiếu kế toán trưởng khác."""
+    admin = Browser(app, ADMIN)
+    # Mọi bộ phận trong dữ liệu mẫu đều có trưởng bộ phận nên chứng từ của quản trị viên được nhận
+    assert admin.submit().status_code == 302
+    before = len(repo.list_documents())
+
+    admin.post("/admin/users", {"email": CUONG, "action": "lock"})
+    refused = Browser(app, AN).submit()
+    assert refused.status_code == 400
+    assert "Bộ phận Kinh doanh chưa có trưởng bộ phận" in refused.get_data(as_text=True)
+    assert len(repo.list_documents()) == before  # không tạo chứng từ treo
+
+    hoa = Browser(app, HOA)
+    big = hoa.submit(amount="25.000.000")
+    assert big.status_code == 400 and "kế toán trưởng nào khác" in big.get_data(as_text=True)
+    small = hoa.submit(amount="2.000.000")  # trưởng bộ phận Tài chính - Kế toán duyệt cấp 1 là đủ
+    assert small.status_code == 302
+    assert repo.get_document(doc_id_of(small))["status"] == wf.PENDING_L1
+
+
 def test_demo_mode_locked_account_is_signed_out_and_cannot_log_in(app):
     """Nút Khóa có ở chế độ demo thì phải có tác dụng: mất quyền ngay và không đăng nhập lại được."""
     an = Browser(app, AN)

@@ -36,6 +36,7 @@ Nguồn chính thức là `app/workflow.py`. Khi có mâu thuẫn, code thắng 
 
 ## Quy tắc bắt buộc
 - Không ai tự duyệt chứng từ của mình (`can_decide` kiểm tra người nộp trước tiên).
+- Không nhận chứng từ sẽ bị treo: `missing_approver` kiểm tra mọi bước duyệt đều có người hợp lệ (đang hoạt động, không phải người nộp) trước khi nộp và nộp lại. Route gọi nó **trước** `read_upload` để không lưu tệp của chứng từ bị từ chối.
 - Từ chối phải có lý do. Chuỗi rỗng hoặc khoảng trắng bị từ chối với `WorkflowError`.
 - Mọi thay đổi trạng thái tạo một bản ghi nhật ký kiểm toán (`_audit`) và một sự kiện (`_event`).
 - Hàm trong `workflow.py` phải thuần: không đọc ghi cơ sở dữ liệu, không gọi mạng.

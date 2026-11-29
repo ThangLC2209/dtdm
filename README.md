@@ -8,7 +8,7 @@
 
 **Chứng từ**
 - Nộp chứng từ kèm tệp PDF, PNG, JPG, DOCX hoặc XLSX (tối đa 10 MB). Hệ thống kiểm tra đuôi tệp, chữ ký đầu tệp và cấu trúc bên trong DOCX/XLSX (phải là gói Office thật, không mang macro), lưu từng phiên bản kèm mã SHA-256.
-- Duyệt hai cấp theo vai trò và hạn mức: trưởng bộ phận duyệt cấp 1, chứng từ từ `LEVEL2_THRESHOLD` (mặc định 20.000.000 đồng) trở lên cần kế toán trưởng duyệt cấp 2. Không ai tự duyệt chứng từ của mình; từ chối phải có lý do.
+- Duyệt hai cấp theo vai trò và hạn mức: trưởng bộ phận duyệt cấp 1, chứng từ từ `LEVEL2_THRESHOLD` (mặc định 20.000.000 đồng) trở lên cần kế toán trưởng duyệt cấp 2. Không ai tự duyệt chứng từ của mình; từ chối phải có lý do. Hệ thống không nhận chứng từ mà không ai duyệt được (bộ phận chưa có trưởng bộ phận, hoặc kế toán trưởng tự nộp chứng từ cần duyệt cấp 2 khi không có kế toán trưởng khác) và báo rõ lý do.
 - **Rút lại** chứng từ đang chờ duyệt (chỉ người nộp). Người đang được giao duyệt nhận thông báo.
 - **Nộp lại** phiên bản tệp mới sau khi bị từ chối hoặc đã rút lại; quy trình duyệt bắt đầu lại.
 - **Hủy** chứng từ bị từ chối hoặc đã rút lại khi không nộp lại nữa (chỉ người nộp, bắt buộc nêu lý do, không hoàn tác). Chứng từ **không bị xóa**: vẫn nằm trong danh sách, báo cáo và nhật ký để đối chiếu. Chứng từ đang chờ duyệt phải rút lại trước rồi mới hủy được; chứng từ đã duyệt không rút và không hủy được.
@@ -119,6 +119,10 @@ Mật khẩu chỉ lưu dạng băm (Werkzeug `scrypt`).
 | `cuong.le@example.com` | Trưởng bộ phận Kinh doanh | `Cuong@123` |
 | `dung.pham@example.com` | Trưởng bộ phận Kỹ thuật | `Dung@123` |
 | `hoa.vu@example.com` | Kế toán trưởng | `Hoa@1234` |
+| `lan.do@example.com` | Trưởng bộ phận Tài chính - Kế toán | `Lan@1234` |
+| `khoa.ngo@example.com` | Trưởng bộ phận Hành chính - Nhân sự | `Khoa@123` |
+
+Bộ phận nào cũng có trưởng bộ phận nên chứng từ của bất kỳ ai cũng có người duyệt cấp 1. Dữ liệu tạo trước khi có hai tài khoản mới: chạy `python scripts/seed_demo_accounts.py` để bổ sung.
 
 Các mật khẩu này công khai trong repo: không dùng trên Azure hay với dữ liệu thật.
 

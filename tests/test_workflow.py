@@ -20,6 +20,48 @@ def make_doc(submitter=AN, amount=5_000_000, status=None):
             "approvals": []}
 
 
+LAN = {"email": "lan@example.com", "name": "Lan", "role": "manager", "department": "Tài chính - Kế toán"}
+STAFF = [AN, CUONG, DUNG, HOA, ADMIN, LAN]
+
+
+@pytest.mark.parametrize("submitter, amount", [
+    (AN, 5_000_000),          # cấp 1: Cường, dưới ngưỡng nên không cần kế toán trưởng
+    (AN, THRESHOLD),          # cấp 1: Cường, cấp 2: Hoa
+    (CUONG, 1_000_000),       # trưởng bộ phận nộp: đi thẳng tới Hoa dù số tiền nhỏ
+    (HOA, 5_000_000),         # kế toán trưởng nộp chứng từ nhỏ: Lan duyệt cấp 1 là đủ
+])
+def test_document_with_an_approver_at_every_step_is_accepted(submitter, amount):
+    assert wf.missing_approver(submitter, amount, STAFF, THRESHOLD) is None
+
+
+def test_department_without_manager_cannot_submit():
+    problem = wf.missing_approver(ADMIN, 1_000, [AN, CUONG, HOA, ADMIN], THRESHOLD)
+    assert problem and "Hành chính - Nhân sự" in problem and "trưởng bộ phận" in problem
+
+
+def test_manager_of_another_department_does_not_count():
+    assert wf.missing_approver(AN, 1_000, [AN, DUNG, HOA], THRESHOLD)  # Dung ở Kỹ thuật
+
+
+def test_level_2_needs_an_accountant_other_than_the_submitter():
+    # Hoa là kế toán trưởng duy nhất: chứng từ lớn của chính Hoa không ai duyệt được cấp 2
+    problem = wf.missing_approver(HOA, THRESHOLD, STAFF, THRESHOLD)
+    assert problem and "kế toán trưởng" in problem
+    other = {**HOA, "email": "hoa2@example.com"}
+    assert wf.missing_approver(HOA, THRESHOLD, STAFF + [other], THRESHOLD) is None
+
+
+def test_manager_submission_needs_an_accountant_even_for_small_amounts():
+    assert wf.missing_approver(CUONG, 1_000, [AN, CUONG], THRESHOLD)
+
+
+@pytest.mark.parametrize("status", ["rejected", "pending"])
+def test_locked_or_unapproved_accounts_are_not_approvers(status):
+    blocked = {**CUONG, "status": status}
+    assert wf.missing_approver(AN, 1_000, [AN, blocked, HOA], THRESHOLD)
+    assert wf.missing_approver(AN, 1_000, [AN, {**CUONG, "status": "active"}, HOA], THRESHOLD) is None
+
+
 def test_small_amount_is_approved_after_level_1():
     updates, audit, event = wf.decide(make_doc(), CUONG, "approve", "", THRESHOLD, NOW)
     assert updates["status"] == wf.APPROVED

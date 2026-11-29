@@ -15,6 +15,9 @@ DEMO_USERS = [
     ("dung.pham@example.com", "Phạm Thị Dung", "manager", "Kỹ thuật"),
     ("hoa.vu@example.com", "Vũ Thị Hoa", "accountant", "Tài chính - Kế toán"),
     ("admin@example.com", "Quản trị viên", "admin", "Hành chính - Nhân sự"),
+    # Mỗi bộ phận đều có trưởng bộ phận để chứng từ của bộ phận nào cũng có người duyệt cấp 1
+    ("lan.do@example.com", "Đỗ Thị Lan", "manager", "Tài chính - Kế toán"),
+    ("khoa.ngo@example.com", "Ngô Văn Khoa", "manager", "Hành chính - Nhân sự"),
 ]
 
 # Mật khẩu GIẢ của tài khoản demo, công khai trong repo nên chỉ dùng cho AUTH_MODE=demo trên máy cá nhân
@@ -26,6 +29,8 @@ DEMO_PASSWORDS = {
     "dung.pham@example.com": "Dung@123",
     "hoa.vu@example.com": "Hoa@1234",
     "admin@example.com": "Admin@123",
+    "lan.do@example.com": "Lan@1234",
+    "khoa.ngo@example.com": "Khoa@123",
 }
 
 

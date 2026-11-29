@@ -63,6 +63,26 @@ def initial_status(submitter: dict) -> str:
     return PENDING_L2 if submitter["role"] == "manager" else PENDING_L1
 
 
+def missing_approver(submitter: dict, amount: int, users: list[dict], threshold: int) -> str | None:
+    """Lý do chứng từ sắp nộp không có người duyệt ở một bước nào đó; None nếu đủ người.
+
+    Không nhận chứng từ mà không ai có quyền duyệt, để chứng từ không bị treo vô thời hạn.
+    Người nộp không tự duyệt được, tài khoản bị khóa hoặc chưa được duyệt không tính.
+    """
+    approvers = [u for u in users
+                 if u["email"] != submitter["email"] and u.get("status", "active") == "active"]
+    if initial_status(submitter) == PENDING_L1:
+        if not any(u["role"] == "manager" and u["department"] == submitter["department"]
+                   for u in approvers):
+            return (f"Bộ phận {submitter['department']} chưa có trưởng bộ phận để duyệt cấp 1. "
+                    "Hãy liên hệ quản trị viên.")
+        if amount < threshold:
+            return None
+    if not any(u["role"] == "accountant" for u in approvers):
+        return "Chưa có kế toán trưởng nào khác để duyệt cấp 2. Hãy liên hệ quản trị viên."
+    return None
+
+
 def can_view(user: dict, doc: dict) -> bool:
     if user["role"] in ("admin", "accountant"):
         return True
