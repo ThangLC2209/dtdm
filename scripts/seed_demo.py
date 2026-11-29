@@ -53,6 +53,8 @@ class Session:
         self.client = app.test_client()
         self.client.get("/login")
         self.post("/login", {"email": email, "password": DEMO_PASSWORDS[email]})
+        # Đăng nhập xóa phiên cũ (chống cố định phiên) nên mất mã CSRF; mở một trang để nhận mã mới
+        self.client.get("/")
 
     def post(self, url, data):
         with self.client.session_transaction() as session:
