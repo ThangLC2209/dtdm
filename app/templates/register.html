@@ -3,7 +3,7 @@
 {% block auth_card %}
   <p class="eyebrow">TÀI KHOẢN NHÂN VIÊN</p>
   <h1>Đăng ký tài khoản</h1>
-  <p class="auth-lead">Sau khi gửi, quản trị viên sẽ duyệt và cấp quyền. Bạn đăng nhập được khi tài khoản đã được duyệt.</p>
+  <p class="auth-lead">Gửi họ tên, email và mật khẩu. Quản trị viên sẽ duyệt tài khoản và phân bộ phận cho bạn; sau đó bạn mới đăng nhập được.</p>
   <form class="form auth-form" method="post" action="{{ url_for('main.register') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label>Họ tên
