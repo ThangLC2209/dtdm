@@ -6,6 +6,13 @@
       "runtimeExecutable": ".venv/Scripts/python.exe",
       "runtimeArgs": ["main.py"],
       "port": 8080
+    },
+    {
+      "name": "chungtu-password",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": ["main.py"],
+      "env": { "AUTH_MODE": "password", "PORT": "8090" },
+      "port": 8090
     }
   ]
 }
