@@ -69,7 +69,7 @@ app/
     gcp.py                  Firestore, Cloud Storage, Pub/Sub (bản cũ, giữ để tham khảo)
   templates/, static/       Giao diện tiếng Việt; static/viewer.js là trình xem trước, static/vendor/pdfjs là pdf.js
 tests/                      pytest: workflow, HTTP, backend Azure, báo cáo, giới hạn thử sai
-scripts/                    seed_demo.py (dữ liệu mẫu), migrate_sql_schema.py (đổi lược đồ SQL cũ)
+scripts/                    seed_demo.py (chứng từ mẫu), seed_demo_accounts.py (tài khoản demo có mật khẩu giả), migrate_sql_schema.py (đổi lược đồ SQL cũ)
 deploy/azure-deploy.ps1     Script triển khai Azure (xem docs/DEPLOY.md)
 docs/                       DEPLOY.md (triển khai), DATABASE.md (thiết kế cơ sở dữ liệu)
 .claude/skills/             Hướng dẫn quy trình cho Claude Code (duyệt chứng từ, test, triển khai)
@@ -105,6 +105,19 @@ python main.py
 4. Người dùng đăng nhập tại `/login`, đổi mật khẩu bằng biểu tượng chìa khóa ở góc dưới thanh bên.
 
 Mật khẩu chỉ lưu dạng băm (Werkzeug `scrypt`).
+
+**Tài khoản demo có sẵn mật khẩu giả** (chỉ để trình diễn trên máy cá nhân): chạy `python scripts/seed_demo_accounts.py` rồi khởi động ứng dụng với `AUTH_MODE=password`. Script từ chối chạy khi `BACKEND` khác `local`; chạy lại sẽ đặt lại đúng mật khẩu demo.
+
+| Email | Vai trò | Mật khẩu demo |
+| --- | --- | --- |
+| `admin@example.com` | Quản trị viên | `Admin@123` |
+| `an.nguyen@example.com` | Nhân viên, Kinh doanh | `An@12345` |
+| `binh.tran@example.com` | Nhân viên, Kỹ thuật | `Binh@123` |
+| `cuong.le@example.com` | Trưởng bộ phận Kinh doanh | `Cuong@123` |
+| `dung.pham@example.com` | Trưởng bộ phận Kỹ thuật | `Dung@123` |
+| `hoa.vu@example.com` | Kế toán trưởng | `Hoa@1234` |
+
+Các mật khẩu này công khai trong repo: không dùng trên Azure hay với dữ liệu thật.
 
 **Email khi chạy local:** mặc định `MAIL_BACKEND=console`, hệ thống không gửi thật mà ghi nội dung email (kể cả liên kết đặt lại mật khẩu) ra log của tiến trình, nên bấm **Quên mật khẩu?** ở trang đăng nhập rồi copy liên kết từ log để thử. Đặt `MAIL_BACKEND=none` để tắt hẳn email và chức năng quên mật khẩu.
 
