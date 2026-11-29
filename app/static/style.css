@@ -369,7 +369,10 @@ body.viewer-open { overflow: hidden; }
 .microsoft-mark i:nth-child(3) { background: #05a6f0; }
 .microsoft-mark i:nth-child(4) { background: #ffba08; }
 .error-code { margin: 0; font-size: 44px; font-weight: 700; color: var(--line-strong); line-height: 1; }
-.row-actions form { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.row-actions form { display: flex; flex-wrap: nowrap; gap: 6px; justify-content: flex-end; }
+.table td.row-actions { white-space: nowrap; }
+/* Ô chọn trong bảng (vai trò, bộ phận) cùng một chiều rộng để các hàng thẳng cột */
+.table td select { width: 100%; min-width: 150px; }
 
 /* ---------- màn hình vừa ---------- */
 @media (max-width: 1200px) {
