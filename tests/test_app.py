@@ -549,7 +549,8 @@ def test_employee_cannot_approve(pw_app):
     assert repo.get_user("khac@congty.vn")["status"] == "pending"
 
 
-def test_register_page_is_closed_outside_password_mode(app):
+def test_register_page_is_closed_outside_password_and_demo_mode():
+    app = create_app({"BACKEND": "local", "AUTH_MODE": "entra", "TESTING": True, "SECRET_KEY": "t"})
     assert app.test_client().get("/register").status_code == 404
 
 
@@ -1033,7 +1034,7 @@ def test_demo_login_accepts_email_with_different_case_and_spaces(app):
 def test_demo_login_rejects_wrong_credentials(app, email, password):
     browser = Browser(app)
     response = browser.post("/login", {"email": email, "password": password})
-    assert response.status_code == 200 and "Email hoặc mật khẩu demo không đúng" in response.get_data(as_text=True)
+    assert response.status_code == 200 and "Email hoặc mật khẩu không đúng" in response.get_data(as_text=True)
     with browser.client.session_transaction() as session:
         assert "email" not in session
     assert browser.get("/").status_code == 302  # vẫn phải đăng nhập
@@ -1052,3 +1053,16 @@ def test_demo_passwords_are_valid_for_password_mode_too():
     from app import auth
     assert set(DEMO_PASSWORDS) == {email for email, *_ in __import__("app.services", fromlist=["DEMO_USERS"]).DEMO_USERS}
     assert all(auth.MIN_PASSWORD_LENGTH <= len(p) <= auth.MAX_PASSWORD_LENGTH for p in DEMO_PASSWORDS.values())
+
+
+def test_demo_mode_register_then_login_waits_for_approval(app):
+    page = app.test_client()
+    assert "/register" in page.get("/login").get_data(as_text=True)
+    browser = Browser(app)
+    form = {"email": "moi@congty.vn", "name": "Người Mới", "department": wf.DEPARTMENTS[0],
+            "password": "Matkhau123", "confirm": "Matkhau123"}
+    assert browser.post("/register", data=form).status_code == 302
+    pending = browser.post("/login", data={"email": "moi@congty.vn", "password": "Matkhau123"})
+    assert "chờ quản trị viên duyệt" in pending.get_data(as_text=True)
+    app.extensions["svc"].repo.upsert_user({**app.extensions["svc"].repo.get_user("moi@congty.vn"), "status": "active"})
+    assert browser.post("/login", data={"email": "moi@congty.vn", "password": "Matkhau123"}).status_code == 302

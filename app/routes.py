@@ -302,9 +302,12 @@ def demo_login():
         password = request.form.get("password", "")
         user = svc().repo.get_user(email) if email else None
         expected = DEMO_PASSWORDS.get(email, "")
-        if user is None or not expected or not hmac.compare_digest(password.encode("utf-8"),
-                                                                   expected.encode("utf-8")):
-            flash("Email hoặc mật khẩu demo không đúng.", "error")
+        demo_ok = bool(expected) and hmac.compare_digest(password.encode("utf-8"), expected.encode("utf-8"))
+        # Tài khoản tự đăng ký có mật khẩu băm; chỉ vào được sau khi quản trị viên duyệt
+        if user is None or not (demo_ok or auth.verify_password(user, password)):
+            flash("Email hoặc mật khẩu không đúng.", "error")
+        elif user.get("status") == auth.PENDING:
+            flash("Tài khoản đang chờ quản trị viên duyệt. Vui lòng thử lại sau.", "error")
         else:
             session.clear()
             session["email"] = user["email"]
@@ -354,7 +357,7 @@ def password_login():
 @bp.route("/register", methods=["GET", "POST"])
 def register():
     """Nhân viên tự đăng ký; tài khoản ở trạng thái chờ duyệt cho tới khi quản trị viên cấp quyền."""
-    if current_app.config["AUTH_MODE"] != "password":
+    if current_app.config["AUTH_MODE"] not in ("password", "demo"):
         abort(404)
     if g.user is not None:
         return redirect(url_for("main.dashboard"))
