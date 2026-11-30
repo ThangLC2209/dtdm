@@ -44,24 +44,14 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 - [ ] Nếu bật email (`-MailSender`, `-AcsEmailConnectionString`): nộp chứng từ thử và xác nhận trưởng bộ phận nhận email; thử "Quên mật khẩu?" và mở liên kết nhận được (kiểm tra liên kết trỏ đúng `PUBLIC_BASE_URL`). Không bật email thì nút "Quên mật khẩu?" không xuất hiện.
 - [ ] Ghi lại giá trị `LEVEL2_THRESHOLD` và cấu hình đã dùng.
 
-## C2. Bật email (script chưa tự tạo ACS)
-Script chỉ nhận `-MailSender` và `-AcsEmailConnectionString`, chưa tạo Azure Communication Services. Tạo ACS trước (cần `az extension add -n communication`, location `global`, được phép kể cả với Azure for Students):
-```powershell
-az communication email create -n <tiền-tố>-email -g rg-chungtu --location global --data-location asiapacific
-az communication email domain create --domain-name AzureManagedDomain --email-service-name <tiền-tố>-email -g rg-chungtu --location global --domain-management AzureManaged
-# Lấy id và mailFromSenderDomain của domain vừa tạo, rồi:
-az communication create -n <tiền-tố>-acs -g rg-chungtu --location global --data-location asiapacific --linked-domains <id domain>
-```
-- [ ] Người gửi là `DoNotReply@<mailFromSenderDomain>`. Chuỗi kết nối (`az communication list-key ... --query primaryConnectionString`) đi thẳng vào Key Vault, không in ra màn hình hay log.
-- [ ] Chạy lại script với `-MailSender` và `-AcsEmailConnectionString`, hoặc gắn tay: `containerapp secret set` (keyvaultref + identityref) cho **cả web và worker**, rồi đặt `MAIL_BACKEND=acs`, `MAIL_SENDER`, `PUBLIC_BASE_URL`, `ACS_EMAIL_CONNECTION_STRING=secretref:acs-email-connection-string`.
-- [ ] Email từ tên miền `azurecomm.net` hay rơi vào Spam, cần dặn người thử xem cả thư mục Spam.
-- [ ] Xóa nhóm tài nguyên là mất ACS. Chạy lại script mà không làm bước này thì email sẽ tắt.
-
-## C3. Xem log khi có lỗi 500
-- `az containerapp logs show` có thể hỏng vì lỗi bảng mã (`UnicodeEncodeError ... cp1258`) khi log có tiếng Việt. Khi đó truy vấn Log Analytics qua `az rest`:
-  `az rest --method post --url "https://api.loganalytics.io/v1/workspaces/<customerId>/query" --resource "https://api.loganalytics.io" --body "@q.json"`
-  trong đó `q.json` chứa `{"query": "ContainerAppConsoleLogs_CL | where ContainerAppName_s == '<tiền-tố>-web' | where TimeGenerated > ago(1h) | project TimeGenerated, Log_s"}`. Lấy `customerId` bằng `az containerapp env show ... --query properties.appLogsConfiguration.logAnalyticsConfiguration.customerId`.
-- Cập nhật nhanh chỉ code (không chạy lại cả script): `docker build` → `docker push` image tag mới → `az containerapp update --image` cho cả web và worker. Biến môi trường và secret được giữ nguyên.
+## C2. Skill theo từng dịch vụ
+Chi tiết vận hành và xử lý lỗi nằm ở các skill riêng:
+- `azure-sql`: đăng nhập managed identity, cấp quyền SQL, nâng cấp lược đồ, khác biệt SQLite và SQL Server.
+- `azure-blob-storage`: container riêng tư, SAS tải xuống, quét mã độc Defender.
+- `azure-service-bus-worker`: queue, worker, dead-letter, thông báo không đến.
+- `azure-email-acs`: tạo ACS và bật email (script chưa tự làm bước này).
+- `azure-identity-keyvault`: vai trò RBAC, secret trong Key Vault, xoay vòng.
+- `azure-operations`: xem log khi lỗi 500, đưa code mới lên nhanh, quay lại bản cũ, chi phí.
 
 ## D. Bảo mật
 - [ ] `SECRET_KEY` nằm trong Key Vault, không nằm trong mã nguồn hay log.
