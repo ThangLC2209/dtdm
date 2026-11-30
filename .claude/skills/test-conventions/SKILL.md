@@ -22,6 +22,7 @@ description: Quy ước viết và chạy test cho dự án Chứng từ số (F
 4. Mỗi test độc lập. Dùng `tmp_path` cho dữ liệu local, không ghi vào `data/` thật.
 5. Không đưa secret, email thật hay tên tài khoản Azure thật vào test. Dùng email `@example.com`.
 6. Thông báo và chú thích trong test viết bằng tiếng Việt. Tên hàm và biến giữ tiếng Anh.
+7. **SQLite dễ dãi hơn SQL Server.** Test `sql` chạy trên SQLite nên có thể qua hết dù câu SQL hỏng trên Azure SQL. Ví dụ `.is_(False)` sinh ra `IS 0`, SQLite nhận nhưng SQL Server báo lỗi cú pháp, gây lỗi 500 ở trang Thông báo. Khi viết truy vấn mới trong `app/backends/azure.py` có so sánh boolean, gợi ý khóa, `LIMIT/OFFSET` hay hàm riêng của một hệ, thêm test dịch câu SQL sang dialect `mssql` (`stmt.compile(dialect=mssql.dialect())`). Xem `test_mark_notifications_read_compiles_for_sql_server` và `test_sql_server_row_locks_are_emitted_for_documents_and_counters` trong `tests/test_azure.py`. Với cột boolean, dùng `col == False` (kèm `# noqa: E712`) thay cho `col.is_(False)`.
 
 ## Cách chạy
 ```powershell

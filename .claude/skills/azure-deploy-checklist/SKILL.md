@@ -16,6 +16,14 @@ Nguồn chi tiết: `docs/DEPLOY.md` và `deploy/azure-deploy.ps1`. Skill này c
 - [ ] Chọn `-AuthMode`: `password` (mặc định) hoặc `entra`. Nếu dùng `entra`, chuẩn bị Client ID và Client Secret.
 - [ ] Chạy trên nhánh đã được duyệt. Không chạy từ nhánh có thay đổi chưa commit.
 
+### Azure for Students và Windows PowerShell 5.1
+- [ ] Policy chỉ cho tạo tài nguyên ở `koreacentral`, `japanwest`, `japaneast`, `eastasia`, `indiasouthcentral`. Truyền `-Location eastasia`; vùng khác báo `RequestDisallowedByAzure`.
+- [ ] ACR Tasks bị chặn (`TasksOperationsNotAllowed`), nên `az acr build` không dùng được. Bật Docker Desktop và thêm `-LocalBuild`.
+- [ ] Mở cửa sổ PowerShell mới sau khi cài Azure CLI. Hoặc nạp lại PATH: `$env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")`.
+- [ ] Script phải lưu UTF-8 **có BOM**, nếu không PowerShell 5.1 đọc sai tiếng Việt.
+- [ ] `az` trên Windows là `az.cmd`. Đối số có dấu ngoặc tròn (ví dụ `--query "length(@)"`, `keys(...)`) bị cmd.exe hiểu sai, nên dùng dạng `[].id`.
+- [ ] Tên Service Bus không được kết thúc bằng `-sb` (script dùng `-bus`). Môi trường Container Apps phải là `WorkloadProfiles`, vì chế độ Express không đọc được secret Key Vault.
+
 ## B. Khi chạy script
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
@@ -35,6 +43,25 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 - [ ] Kiểm tra Blob `documents` không công khai (truy cập URL trực tiếp phải bị từ chối).
 - [ ] Nếu bật email (`-MailSender`, `-AcsEmailConnectionString`): nộp chứng từ thử và xác nhận trưởng bộ phận nhận email; thử "Quên mật khẩu?" và mở liên kết nhận được (kiểm tra liên kết trỏ đúng `PUBLIC_BASE_URL`). Không bật email thì nút "Quên mật khẩu?" không xuất hiện.
 - [ ] Ghi lại giá trị `LEVEL2_THRESHOLD` và cấu hình đã dùng.
+
+## C2. Bật email (script chưa tự tạo ACS)
+Script chỉ nhận `-MailSender` và `-AcsEmailConnectionString`, chưa tạo Azure Communication Services. Tạo ACS trước (cần `az extension add -n communication`, location `global`, được phép kể cả với Azure for Students):
+```powershell
+az communication email create -n <tiền-tố>-email -g rg-chungtu --location global --data-location asiapacific
+az communication email domain create --domain-name AzureManagedDomain --email-service-name <tiền-tố>-email -g rg-chungtu --location global --domain-management AzureManaged
+# Lấy id và mailFromSenderDomain của domain vừa tạo, rồi:
+az communication create -n <tiền-tố>-acs -g rg-chungtu --location global --data-location asiapacific --linked-domains <id domain>
+```
+- [ ] Người gửi là `DoNotReply@<mailFromSenderDomain>`. Chuỗi kết nối (`az communication list-key ... --query primaryConnectionString`) đi thẳng vào Key Vault, không in ra màn hình hay log.
+- [ ] Chạy lại script với `-MailSender` và `-AcsEmailConnectionString`, hoặc gắn tay: `containerapp secret set` (keyvaultref + identityref) cho **cả web và worker**, rồi đặt `MAIL_BACKEND=acs`, `MAIL_SENDER`, `PUBLIC_BASE_URL`, `ACS_EMAIL_CONNECTION_STRING=secretref:acs-email-connection-string`.
+- [ ] Email từ tên miền `azurecomm.net` hay rơi vào Spam, cần dặn người thử xem cả thư mục Spam.
+- [ ] Xóa nhóm tài nguyên là mất ACS. Chạy lại script mà không làm bước này thì email sẽ tắt.
+
+## C3. Xem log khi có lỗi 500
+- `az containerapp logs show` có thể hỏng vì lỗi bảng mã (`UnicodeEncodeError ... cp1258`) khi log có tiếng Việt. Khi đó truy vấn Log Analytics qua `az rest`:
+  `az rest --method post --url "https://api.loganalytics.io/v1/workspaces/<customerId>/query" --resource "https://api.loganalytics.io" --body "@q.json"`
+  trong đó `q.json` chứa `{"query": "ContainerAppConsoleLogs_CL | where ContainerAppName_s == '<tiền-tố>-web' | where TimeGenerated > ago(1h) | project TimeGenerated, Log_s"}`. Lấy `customerId` bằng `az containerapp env show ... --query properties.appLogsConfiguration.logAnalyticsConfiguration.customerId`.
+- Cập nhật nhanh chỉ code (không chạy lại cả script): `docker build` → `docker push` image tag mới → `az containerapp update --image` cho cả web và worker. Biến môi trường và secret được giữ nguyên.
 
 ## D. Bảo mật
 - [ ] `SECRET_KEY` nằm trong Key Vault, không nằm trong mã nguồn hay log.
