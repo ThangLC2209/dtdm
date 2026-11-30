@@ -1,4 +1,4 @@
-# Triển khai Chứng từ số lên Azure (Container Apps + Azure SQL + Blob + Service Bus + Key Vault).
+﻿# Triển khai Chứng từ số lên Azure (Container Apps + Azure SQL + Blob + Service Bus + Key Vault).
 #
 # Yêu cầu trên máy chạy script:
 #   - Azure CLI (az) đã đăng nhập:  az login
@@ -29,19 +29,25 @@ param(
   # Bật Microsoft Defender for Storage (quét mã độc khi tải lên) và chặn xem/tải tệp chưa quét sạch.
   # Có phí theo dung lượng quét (xem docs/DEPLOY.md, mục "Quét virus tệp tải lên").
   [switch]$MalwareScan,
+  # Build image bằng Docker trên máy rồi đẩy lên ACR, thay cho "az acr build".
+  # Cần khi subscription bị chặn ACR Tasks (thường gặp ở Azure for Students: TasksOperationsNotAllowed).
+  [switch]$LocalBuild,
   [string]$ImageTag = (Get-Date -Format "yyyyMMddHHmmss")
 )
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 
 function Invoke-Az {
-  # az là lệnh ngoài: PowerShell không tự dừng khi lỗi nên phải kiểm tra mã thoát
+  # az là lệnh ngoài: PowerShell không tự dừng khi lỗi nên phải kiểm tra mã thoát.
+  # Windows PowerShell 5.1 coi mỗi dòng stderr (kể cả WARNING) là lỗi dừng khi "Stop", nên hạ xuống trong hàm.
+  $ErrorActionPreference = "Continue"
   $output = & az @args
   if ($LASTEXITCODE -ne 0) { throw "Lệnh thất bại: az $($args -join ' ')" }
   return $output
 }
 
 function Test-Az {
+  $ErrorActionPreference = "Continue"
   & az @args 2>$null | Out-Null
   return $LASTEXITCODE -eq 0
 }
@@ -79,7 +85,7 @@ $Names = @{
   Acr        = "${Prefix}acr"
   Identity   = "$Prefix-id"
   Storage    = "${Prefix}st"
-  ServiceBus = "$Prefix-sb"
+  ServiceBus = "$Prefix-bus"  # Azure cấm tên namespace kết thúc bằng "-sb"
   Queue      = "chungtu-events"
   SqlServer  = "$Prefix-sql"
   SqlDb      = "chungtu"
@@ -100,8 +106,9 @@ $Identity = Invoke-Az identity show --name $Names.Identity --resource-group $Res
   --query "{id:id, clientId:clientId, principalId:principalId}" -o json | ConvertFrom-Json
 
 function Grant-Role($role, $scope, $principalId, $type = "ServicePrincipal") {
-  $exists = Invoke-Az role assignment list --assignee $principalId --role $role --scope $scope --query "length(@)" -o tsv
-  if ($exists -eq "0") {
+  # Không dùng "length(@)": az trên Windows là az.cmd, cmd.exe hiểu sai dấu ngoặc trong tham số
+  $ids = @(Invoke-Az role assignment list --assignee $principalId --role $role --scope $scope --query "[].id" -o tsv)
+  if (-not ($ids -join "")) {
     Invoke-Az role assignment create --assignee-object-id $principalId --assignee-principal-type $type `
       --role $role --scope $scope -o none
   }
@@ -117,7 +124,16 @@ $AcrId = Invoke-Az acr show --name $Names.Acr --query id -o tsv
 $AcrServer = Invoke-Az acr show --name $Names.Acr --query loginServer -o tsv
 Grant-Role "AcrPull" $AcrId $Identity.principalId
 $Image = "$AcrServer/chungtu:$ImageTag"
-Invoke-Az acr build --registry $Names.Acr --image "chungtu:$ImageTag" --file "$RepoRoot/Dockerfile" $RepoRoot -o none
+if ($LocalBuild) {
+  Invoke-Az acr login --name $Names.Acr | Out-Null
+  # docker ghi tiến độ ra stderr: không để Windows PowerShell 5.1 coi đó là lỗi dừng
+  & { $ErrorActionPreference = "Continue"
+      & docker build --platform linux/amd64 -t $Image -f "$RepoRoot/Dockerfile" $RepoRoot
+      if ($LASTEXITCODE -eq 0) { & docker push $Image } }
+  if ($LASTEXITCODE -ne 0) { throw "Build hoặc đẩy image bằng Docker thất bại (Docker Desktop đã chạy chưa?)" }
+} else {
+  Invoke-Az acr build --registry $Names.Acr --image "chungtu:$ImageTag" --file "$RepoRoot/Dockerfile" $RepoRoot -o none
+}
 
 # ------------------------------------------------------------------ storage
 Step "Storage Account và container riêng tư"
@@ -196,7 +212,8 @@ if (Get-Command sqlcmd -ErrorAction SilentlyContinue) {
   $myIp = (Invoke-RestMethod -Uri "https://api.ipify.org")
   Invoke-Az sql server firewall-rule create --server $Names.SqlServer --resource-group $ResourceGroup `
     --name DeployClient --start-ip-address $myIp --end-ip-address $myIp -o none
-  & sqlcmd -S $SqlHost -d $Names.SqlDb --authentication-method ActiveDirectoryDefault -Q $GrantSql
+  # Lỗi sqlcmd không được dừng script: khi đó in T-SQL để chạy tay (xem cuối script)
+  & { $ErrorActionPreference = "Continue"; & sqlcmd -S $SqlHost -d $Names.SqlDb --authentication-method ActiveDirectoryDefault -Q $GrantSql }
   if ($LASTEXITCODE -eq 0) { $SqlGranted = $true }
   Invoke-Az sql server firewall-rule delete --server $Names.SqlServer --resource-group $ResourceGroup `
     --name DeployClient -o none
@@ -248,7 +265,9 @@ if ($MailEnabled) {
 # ------------------------------------------------------------------ container apps
 Step "Container Apps Environment (kèm Log Analytics)"
 if (-not (Test-Az containerapp env show --name $Names.Env --resource-group $ResourceGroup)) {
-  Invoke-Az containerapp env create --name $Names.Env --resource-group $ResourceGroup --location $Location -o none
+  # Ghi rõ chế độ: Azure CLI mới mặc định tạo môi trường Express, loại này không nhận secret tham chiếu Key Vault
+  Invoke-Az containerapp env create --name $Names.Env --resource-group $ResourceGroup --location $Location `
+    --environment-mode WorkloadProfiles -o none
 }
 
 $EnvVars = @(
@@ -318,7 +337,7 @@ if ($AuthMode -eq "entra") {
 }
 
 Step "Worker Service Bus (không mở ingress)"
-Deploy-App $Names.Worker @("--min-replicas", "1", "--max-replicas", "1") @("python", "-m", "app.servicebus_worker")
+Deploy-App $Names.Worker @("--min-replicas", "1", "--max-replicas", "1") @("python", "worker.py")
 
 # ------------------------------------------------------------------ kết quả
 Write-Host "`nHoàn tất triển khai." -ForegroundColor Green

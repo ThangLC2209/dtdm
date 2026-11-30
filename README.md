@@ -182,7 +182,7 @@ Script tạo toàn bộ hạ tầng (tên có tiền tố tự sinh, chạy lạ
 | Service Bus (Basic) + queue `chungtu-events` | Tắt xác thực bằng key, chỉ dùng managed identity |
 | Azure SQL (serverless, tự tạm dừng sau 60 phút) | Chỉ xác thực Microsoft Entra; người chạy script là quản trị SQL |
 | Key Vault | `SECRET_KEY`, `admin-bootstrap-code` sinh ngẫu nhiên (và secret Entra nếu dùng) |
-| Container Apps: web + worker | Web mở HTTPS; worker `python -m app.servicebus_worker` không mở cổng |
+| Container Apps: web + worker | Web mở HTTPS; worker `python worker.py` (gọi `app.servicebus_worker`) không mở cổng |
 
 Sau khi chạy xong:
 

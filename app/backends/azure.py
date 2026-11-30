@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import random
+import struct
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import quote
 
@@ -228,6 +229,43 @@ def _credential():
     )
 
 
+SQL_COPT_SS_ACCESS_TOKEN = 1256  # thuộc tính ODBC nhận access token Entra
+
+
+def _strip_msi(conn_str: str) -> str:
+    """Bỏ Authentication/UID khỏi chuỗi ODBC: khi truyền token thì driver cấm hai khóa này."""
+    keep = [part for part in conn_str.split(";")
+            if part.strip() and not part.strip().lower().startswith(("authentication=", "uid="))]
+    return ";".join(keep) + ";"
+
+
+def _token_struct(token: str) -> bytes:
+    """Định dạng ODBC yêu cầu: độ dài 4 byte little-endian rồi token UTF-16-LE."""
+    raw = token.encode("utf-16-le")
+    return struct.pack(f"<I{len(raw)}s", len(raw), raw)
+
+
+def _use_managed_identity_token(engine) -> None:
+    """Lấy token SQL bằng azure-identity thay cho Authentication=ActiveDirectoryMsi của ODBC.
+
+    ODBC Driver chỉ hỏi token ở IMDS của máy ảo; Container Apps không có IMDS (dùng IDENTITY_ENDPOINT)
+    nên kết nối treo tới "Login timeout expired". azure-identity hỗ trợ cả hai.
+    """
+    if engine.dialect.name != "mssql":
+        return
+    credential = []
+
+    @event.listens_for(engine, "do_connect")
+    def provide_token(dialect, conn_rec, cargs, cparams):
+        if not cargs or "activedirectorymsi" not in str(cargs[0]).lower():
+            return
+        if not credential:
+            credential.append(_credential())
+        cargs[0] = _strip_msi(cargs[0])
+        token = credential[0].get_token("https://database.windows.net/.default").token
+        cparams["attrs_before"] = {SQL_COPT_SS_ACCESS_TOKEN: _token_struct(token)}
+
+
 def _enable_sqlite_foreign_keys(engine) -> None:
     """SQLite (dùng trong test) mặc định bỏ qua khóa ngoại; bật lên để giống Azure SQL."""
     if engine.dialect.name != "sqlite":
@@ -364,6 +402,7 @@ class AzureSQLRepo:
             raise ValueError("Cần cấu hình AZURE_SQL_URL.")
         self.engine = create_engine(url, pool_pre_ping=True, pool_recycle=1800)
         _enable_sqlite_foreign_keys(self.engine)
+        _use_managed_identity_token(self.engine)
         if not create_schema:
             return
         if has_legacy_schema(self.engine):

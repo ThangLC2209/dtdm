@@ -84,6 +84,9 @@ Script chạy khoảng 15–25 phút. Khi xong, nó in ra địa chỉ ứng d�
 | `-AcsEmailConnectionString` | Khi bật email | | Chuỗi kết nối ACS, nhập dạng SecureString; script lưu vào Key Vault |
 | `-PublicBaseUrl` | Không | Suy ra từ environment | Địa chỉ công khai dùng trong liên kết email; chỉ cần khi dùng tên miền riêng |
 | `-MalwareScan` | Không | Tắt | Bật Defender for Storage và chặn xem/tải tệp chưa quét sạch (xem mục "Quét virus tệp tải lên") |
+| `-LocalBuild` | Không | Tắt | Build image bằng Docker Desktop trên máy rồi đẩy lên ACR, thay cho `az acr build` |
+
+**Azure for Students:** subscription này có policy "Allowed resource deployment regions" chỉ cho một số vùng (ví dụ `eastasia`, `japaneast`, `koreacentral`), nên `southeastasia` mặc định bị chặn. Xem danh sách bằng `az policy assignment list --query "[].parameters"` rồi truyền `-Location eastasia`. Subscription này cũng chặn ACR Tasks (lỗi `TasksOperationsNotAllowed` ở bước build), nên chạy Docker Desktop và thêm `-LocalBuild`.
 
 ## Bước 5: Cấp quyền SQL cho managed identity
 

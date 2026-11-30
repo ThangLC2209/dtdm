@@ -516,3 +516,14 @@ def test_cancelled_event_notifies_nobody_and_is_stored_in_sql(repo):
     assert repo.list_audit("d1")[-1]["action"] == "cancel"
     assert worker.handle_event(repo, event) == 0
     assert repo.list_notifications(AN["email"]) == [] and repo.list_notifications(SEP["email"]) == []
+
+
+def test_managed_identity_token_replaces_odbc_msi_login():
+    # Container Apps không có IMDS: bỏ Authentication/UID và truyền token qua attrs_before
+    conn = ("Driver={ODBC Driver 18 for SQL Server};Server=tcp:x.database.windows.net,1433;Database=chungtu;"
+            "Encrypt=yes;Authentication=ActiveDirectoryMsi;UID=1777c292")
+    stripped = azure._strip_msi(conn)
+    assert "Authentication" not in stripped and "UID" not in stripped
+    assert stripped.startswith("Driver={ODBC Driver 18 for SQL Server};") and "Database=chungtu;" in stripped
+    packed = azure._token_struct("ab")
+    assert packed == (4).to_bytes(4, "little") + "ab".encode("utf-16-le")

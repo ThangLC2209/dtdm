@@ -27,11 +27,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends gcc g++ unixodb
     && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/*
 
-COPY main.py .
+COPY main.py worker.py ./
 COPY app ./app
 
 RUN useradd --create-home --uid 10001 appuser
 USER appuser
 
-# Web: gunicorn. Worker Service Bus dùng cùng image với lệnh: python -m app.servicebus_worker
+# Web: gunicorn. Worker Service Bus dùng cùng image với lệnh: python worker.py
 CMD exec gunicorn --bind :$PORT --workers 2 --threads 8 --timeout 120 main:app
