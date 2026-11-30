@@ -527,3 +527,15 @@ def test_managed_identity_token_replaces_odbc_msi_login():
     assert stripped.startswith("Driver={ODBC Driver 18 for SQL Server};") and "Database=chungtu;" in stripped
     packed = azure._token_struct("ab")
     assert packed == (4).to_bytes(4, "little") + "ab".encode("utf-16-le")
+
+
+def test_mark_notifications_read_compiles_for_sql_server(repo):
+    """SQLite chấp nhận "IS 0" nhưng SQL Server báo lỗi cú pháp: dịch đúng câu UPDATE sang dialect mssql để bắt lỗi."""
+    from sqlalchemy import event
+    from sqlalchemy.dialects import mssql
+    seen = []
+    event.listen(repo.engine, "before_execute",
+                 lambda conn, clause, *a: seen.append(str(clause.compile(dialect=mssql.dialect()))))
+    repo.mark_notifications_read("a@example.com")
+    update_sql = next(s for s in seen if s.startswith("UPDATE notifications"))
+    assert " IS 0" not in update_sql and "is_read = 0" in update_sql

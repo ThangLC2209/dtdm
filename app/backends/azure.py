@@ -697,7 +697,7 @@ class AzureSQLRepo:
     def mark_notifications_read(self, email: str) -> None:
         with self.engine.begin() as conn:
             conn.execute(update(notifications)
-                         .where(notifications.c.recipient == email, notifications.c.is_read.is_(False))
+                         .where(notifications.c.recipient == email, notifications.c.is_read == False)  # noqa: E712 - SQL Server không hiểu "IS 0"
                          .values(is_read=True))
 
     # ---- thống kê (nền cho chức năng báo cáo) ----
