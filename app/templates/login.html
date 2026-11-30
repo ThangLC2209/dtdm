@@ -20,12 +20,10 @@
     <label>Email công việc
       <input type="email" name="email" value="{{ email }}" autocomplete="username" placeholder="ten@congty.vn" required autofocus>
     </label>
-    <label>
-      <span class="label-row">Mật khẩu
-        {% if password_reset_enabled %}<a href="{{ url_for('main.forgot_password') }}">Quên mật khẩu?</a>{% endif %}
-      </span>
+    <label>Mật khẩu
       <input type="password" name="password" autocomplete="current-password" required data-reveal>
     </label>
+    {% if password_reset_enabled %}<p class="forgot-link"><a href="{{ url_for('main.forgot_password') }}">Quên mật khẩu?</a></p>{% endif %}
     <button class="btn btn-primary btn-block" type="submit">Đăng nhập</button>
   </form>
   <p class="auth-switch">Chưa có tài khoản? <a href="{{ url_for('main.register') }}">Đăng ký tài khoản nhân viên</a></p>
@@ -40,12 +38,10 @@
     <label>Email công việc
       <input type="email" name="email" value="{{ email }}" autocomplete="username" placeholder="ten@congty.vn" required autofocus>
     </label>
-    <label>
-      <span class="label-row">Mật khẩu
-        {% if password_reset_enabled %}<a href="{{ url_for('main.forgot_password') }}">Quên mật khẩu?</a>{% endif %}
-      </span>
+    <label>Mật khẩu
       <input type="password" name="password" autocomplete="current-password" required data-reveal>
     </label>
+    {% if password_reset_enabled %}<p class="forgot-link"><a href="{{ url_for('main.forgot_password') }}">Quên mật khẩu?</a></p>{% endif %}
     <button class="btn btn-primary btn-block" type="submit">Đăng nhập</button>
   </form>
   <p class="auth-switch">Chưa có tài khoản? <a href="{{ url_for('main.register') }}">Đăng ký tài khoản nhân viên</a></p>

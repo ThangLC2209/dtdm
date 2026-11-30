@@ -68,10 +68,12 @@ small { font-size: 12.5px; }
   display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 10px;
   background: #e5484d; color: #fff; font-size: 11.5px; font-weight: 700; line-height: 20px; text-align: center;
 }
-.side-user { display: flex; align-items: center; gap: 10px; padding: 12px 8px 2px; border-top: 1px solid #ffffff14; }
+/* Tên và vai trò hiện đủ (xuống dòng khi dài), các nút xếp thành hàng riêng bên dưới */
+.side-user { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 12px 8px 2px; border-top: 1px solid #ffffff14; }
 .side-user-meta { display: grid; flex: 1; min-width: 0; line-height: 1.3; }
-.side-user-meta strong { color: #fff; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.side-user-meta small { color: var(--side-muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-user-meta strong { color: #fff; font-size: 13.5px; overflow-wrap: anywhere; }
+.side-user-meta small { color: var(--side-muted); font-size: 11.5px; overflow-wrap: anywhere; }
+.side-user-actions { display: flex; gap: 4px; flex-basis: 100%; }
 .icon-btn {
   display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 8px;
   background: transparent; color: var(--side-ink); cursor: pointer;
@@ -337,6 +339,8 @@ body.viewer-open { overflow: hidden; }
 .auth-row { display: grid; grid-template-columns: 1.4fr 1fr; gap: 14px; }
 .label-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .label-row a { font-weight: 600; font-size: 12.5px; }
+.forgot-link { margin: -6px 0 0; text-align: right; font-size: 13px; font-weight: 600; }
+.money-summary { display: grid; gap: 2px; margin: 0; }
 .btn-block { width: 100%; min-height: 44px; margin-top: 4px; }
 .auth-switch { margin: 22px 0 0; padding-top: 18px; border-top: 1px solid var(--line); text-align: center; font-size: 13.5px; }
 .auth-note { margin: 10px 0 0; text-align: center; color: var(--muted); font-size: 12.5px; }
@@ -408,6 +412,8 @@ body.viewer-open { overflow: hidden; }
   .side-nav a.active { box-shadow: inset 0 -3px 0 #3fc1b8; }
   .side-user { margin-left: auto; border: 0; padding: 0; }
   .side-user-meta { display: none; }
+  .side-user { flex-wrap: nowrap; }
+  .side-user-actions { flex-basis: auto; }
   .page { padding: 18px 14px 32px; }
   .page-head { flex-wrap: wrap; align-items: flex-start; }
   .dash-grid, .grid-2, .row, .user-grid { grid-template-columns: 1fr; }

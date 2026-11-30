@@ -46,12 +46,14 @@
     <div class="side-user">
       <span class="avatar avatar-sm role-{{ user.role }}">{{ user.name.split(' ')[-1][0]|upper }}</span>
       <div class="side-user-meta"><strong>{{ user.name }}</strong><small>{{ ROLES[user.role] }} · {{ user.department }}</small></div>
-      {% if email_enabled %}<a class="icon-btn" href="{{ url_for('main.account') }}" title="Cài đặt email thông báo" aria-label="Cài đặt email thông báo">{{ icon('mail') }}</a>{% endif %}
-      {% if auth_mode == 'password' %}<a class="icon-btn" href="{{ url_for('main.change_password') }}" title="Đổi mật khẩu" aria-label="Đổi mật khẩu">{{ icon('key') }}</a>{% endif %}
-      <form method="post" action="{{ url_for('main.logout') }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <button class="icon-btn" type="submit" title="Đăng xuất" aria-label="Đăng xuất">{{ icon('logout') }}</button>
-      </form>
+      <div class="side-user-actions">
+        {% if email_enabled %}<a class="icon-btn" href="{{ url_for('main.account') }}" title="Cài đặt email thông báo" aria-label="Cài đặt email thông báo">{{ icon('mail') }}</a>{% endif %}
+        {% if auth_mode == 'password' %}<a class="icon-btn" href="{{ url_for('main.change_password') }}" title="Đổi mật khẩu" aria-label="Đổi mật khẩu">{{ icon('key') }}</a>{% endif %}
+        <form method="post" action="{{ url_for('main.logout') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="icon-btn" type="submit" title="Đăng xuất" aria-label="Đăng xuất">{{ icon('logout') }}</button>
+        </form>
+      </div>
     </div>
   </aside>
   <div class="workspace">

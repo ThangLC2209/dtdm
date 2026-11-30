@@ -55,7 +55,7 @@
       <legend>Số tiền</legend>
       <div class="row">
         <label>Tiền trước thuế (đồng)
-          <input type="text" name="amount" value="{{ form.get('amount', '') }}" required inputmode="numeric" placeholder="15.000.000">
+          <input type="text" name="amount" value="{{ form.get('amount', '') }}" required inputmode="numeric" placeholder="15.000.000" maxlength="17" data-money>
         </label>
         <label>Thuế suất GTGT
           <select name="vat_rate">
@@ -66,6 +66,7 @@
         </label>
       </div>
       <small class="muted">Hệ thống tự tính tiền thuế, tổng thanh toán và số tiền bằng chữ.</small>
+      <p class="money-summary" data-money-summary aria-live="polite"></p>
     </fieldset>
 
     <label>Diễn giải
@@ -96,4 +97,5 @@
 </section>
 {% endblock %}
 {% block scripts %}<script type="module" src="{{ url_for('static', filename='viewer.js') }}"></script>
-<script type="module" src="{{ url_for('static', filename='newdoc-preview.js') }}"></script>{% endblock %}
+<script type="module" src="{{ url_for('static', filename='newdoc-preview.js') }}"></script>
+<script type="module" src="{{ url_for('static', filename='money-input.js') }}"></script>{% endblock %}
