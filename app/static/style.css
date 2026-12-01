@@ -286,6 +286,8 @@ body.viewer-open { overflow: hidden; }
 .files li:last-child { border-bottom: 0; }
 .files li.is-current { background: var(--brand-tint); }
 .file-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+/* Tên tệp dài không có khoảng trắng phải xuống dòng, không đẩy nút Tải ra ngoài thẻ */
+.files li > div { min-width: 0; overflow-wrap: anywhere; }
 .hash { font-family: ui-monospace, Consolas, monospace; }
 
 .timeline { list-style: none; margin: 0; padding: 0 0 0 18px; border-left: 2px solid var(--line); }
